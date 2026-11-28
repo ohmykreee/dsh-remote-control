@@ -68,12 +68,14 @@
       >
         <Icon class="size-[21px]" strokeWidth={1.7} />
         {#if key === 'sessions' && questionCount + errorCount > 0}
-          <span
-            class="rail-badge"
-            class:is-error={errorCount > 0}
-            role="img"
-            aria-label={errorCount > 0 ? t('errorSessions') : t('pendingQuestions')}
-          ></span>
+          <span class="rail-badges">
+            {#if questionCount > 0}
+              <span class="rail-dot is-question" role="img" aria-label={t('pendingQuestions')}></span>
+            {/if}
+            {#if errorCount > 0}
+              <span class="rail-dot is-error" role="img" aria-label={t('errorSessions')}></span>
+            {/if}
+          </span>
         {/if}
         {#if key === 'home' && timerAlert}
           <span class="rail-badge is-timer" role="img" aria-label={t('timerAlert')}></span>
@@ -162,19 +164,47 @@
     color: var(--primary-foreground) !important;
   }
 
+  /* The Sessions tab carries one dot per attention state instead of a single
+     dot colored by priority: a waiting question stays visible while another
+     Session is in error. The error dot sits rightmost so the single-dot cases
+     keep the old corner position. */
+  .rail-badges {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .rail-dot,
+  .rail-badge {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--card);
+  }
+
+  .rail-dot.is-question {
+    background: var(--warn);
+  }
+
+  .rail-dot.is-error {
+    background: var(--danger);
+  }
+
+  /* The card-colored ring only separates the dot from the rail background; on
+     the highlighted tab it reads as a dark halo, so drop it there. */
+  :global(.rail-button.is-active) .rail-dot,
+  :global(.rail-button.is-active) .rail-badge {
+    box-shadow: none;
+  }
+
   .rail-badge {
     position: absolute;
     top: 7px;
     right: 7px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
     background: var(--warn);
-    box-shadow: 0 0 0 2px var(--card);
-  }
-
-  .rail-badge.is-error {
-    background: var(--danger);
   }
 
   .rail-badge.is-timer {
