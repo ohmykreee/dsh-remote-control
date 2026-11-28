@@ -234,6 +234,7 @@ export function createRemoteControlService(
       state.disposed = true;
       quickqa.dispose();
       hub?.dispose();
+      state.archives.dispose();
       state.pending.dispose();
       state.adapters.dispose();
       state.appMapping.dispose();

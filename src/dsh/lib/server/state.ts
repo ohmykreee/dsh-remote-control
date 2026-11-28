@@ -11,6 +11,7 @@ import { createAppMapping } from '../apps/index.js';
 import { createCacheStore } from '../cache/index.js';
 import { createPerformanceService } from '../performance/index.js';
 import { createPlatformAdapters } from '../platform/index.js';
+import { createArchiveTracker, type ArchiveTracker } from '../sessions/archive.js';
 import { createPendingTracker } from '../sessions/index.js';
 import {
   createSettingsStore,
@@ -33,6 +34,7 @@ export interface ServiceState {
   readonly cache: ReturnType<typeof createCacheStore>;
   readonly appMapping: ReturnType<typeof createAppMapping>;
   readonly pending: ReturnType<typeof createPendingTracker>;
+  readonly archives: ArchiveTracker;
   readonly weather: ReturnType<typeof createWeatherService>;
   readonly performance: ReturnType<typeof createPerformanceService>;
   readonly adapters: ReturnType<typeof createPlatformAdapters>;
@@ -72,6 +74,8 @@ export function createServiceState(ctx: DshContext, options: RemoteControlOption
     },
     getLocale: () => state?.effectiveLocale?.() ?? 'zh',
   });
+  const archives = createArchiveTracker(ctx, log);
+  archives.start();
   const weather = createWeatherService({
     getSettings: settingsStore.get,
     cache,
@@ -87,6 +91,7 @@ export function createServiceState(ctx: DshContext, options: RemoteControlOption
     cache,
     appMapping,
     pending,
+    archives,
     weather,
     performance,
     adapters,

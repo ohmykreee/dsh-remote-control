@@ -5,7 +5,13 @@ import type { DshContext, DshEventHandler, JsonRecord } from '../shared/types.js
 import { hostMessage } from '../i18n/index.js';
 import type { PluginLocale } from '../settings/index.js';
 import { basename, finiteNumber, serializeError } from '../shared/util.js';
-import type { SessionState, SessionStateRequest } from '@deepseek-ai/dsh-api-session-controller/types';
+import type { ArchiveTracker } from './archive.js';
+import type {
+  SessionProjectionsRequest,
+  SessionProjectionsValue,
+  SessionState,
+  SessionStateRequest,
+} from '@deepseek-ai/dsh-api-session-controller/types';
 
 /** Console status of one session row, ranked in this order. */
 export type SessionStatus = 'question' | 'running' | 'error' | 'done';
@@ -143,9 +149,10 @@ interface AgentService {
   } | null | undefined;
 }
 
-/** Minimal `sessionController` service: only the passive state read is used. */
+/** Minimal `sessionController` service: passive state and projection reads. */
 interface SessionControllerService {
   state?(request: SessionStateRequest, signal: AbortSignal): Promise<SessionState>;
+  projections?(request: SessionProjectionsRequest, signal: AbortSignal): Promise<SessionProjectionsValue>;
 }
 
 /** Minimal `sessionTitle` service. */
@@ -764,14 +771,86 @@ async function readSessionStates(
   return states;
 }
 
+/**
+ * Whether DSH hides a live session from its grouping surfaces. A direct archive
+ * entry hides the session; a subagent stays with its archived ancestor, while a
+ * fork of an archived session is an independent conversation and stays visible.
+ */
+function hiddenByArchive(
+  session: SessionLike,
+  liveById: ReadonlyMap<string, SessionLike>,
+  archived: ReadonlySet<string>,
+): boolean {
+  let current: SessionLike | undefined = session;
+  const visited = new Set<string>();
+  while (current) {
+    const id = String(current.id);
+    if (archived.has(id)) return true;
+    if (visited.has(id)) return false;
+    visited.add(id);
+    if (current.header?.origin !== 'subagent') return false;
+    const parentId = current.header.parentSession ? String(current.header.parentSession) : '';
+    if (!parentId) return false;
+    if (archived.has(parentId)) return true;
+    current = liveById.get(parentId);
+  }
+  return false;
+}
+
+/**
+ * Read the public `sessionListMetadata.blank` projection for live Sessions.
+ * DSH hides a Session that never opened a turn; the console mirrors that and
+ * leaves every other row visible. A Session with no events yet is blank without
+ * a projection read, so a fresh `/new` row disappears on the next push.
+ */
+async function readBlankSessions(
+  ctx: DshContext,
+  sessions: readonly SessionLike[],
+): Promise<Set<string>> {
+  const blank = new Set<string>();
+  const controller = ctx.get?.('sessionController') as SessionControllerService | undefined;
+  const signal = AbortSignal.timeout(5_000);
+  await Promise.all(sessions.map(async (session) => {
+    const id = String(session.id);
+    const seq = Number(session.seq);
+    if (Number.isFinite(seq) && seq <= 0) {
+      blank.add(id);
+      return;
+    }
+    if (!controller?.projections) return;
+    try {
+      const value = await controller.projections({ sessionId: id as SessionProjectionsRequest['sessionId'] }, signal);
+      if (value?.values.sessionListMetadata?.blank === true) blank.add(id);
+    } catch {
+      /* unknown blankness keeps the row visible; the next push retries */
+    }
+  }));
+  return blank;
+}
+
+/** Timeout for the first archive baseline before a session-list build proceeds. */
+const ARCHIVE_BASELINE_TIMEOUT_MS = 300;
+
 export async function collectSessions(
   ctx: DshContext,
   pendingTracker?: PendingTracker | null,
   getLocale?: () => PluginLocale,
+  archives?: ArchiveTracker | null,
 ): Promise<SessionSummary[]> {
   const sessionService = ctx.get?.('sessions') as SessionService | undefined;
-  const sessions = sessionService?.list?.() ?? [];
-  const sessionStates = await readSessionStates(ctx, sessions);
+  const liveSessions = sessionService?.list?.() ?? [];
+  const archived = archives
+    ? await archives.read(ARCHIVE_BASELINE_TIMEOUT_MS)
+    : new Set<string>();
+  const liveById = new Map<string, SessionLike>(
+    liveSessions.map((session): [string, SessionLike] => [String(session.id), session]),
+  );
+  const candidates = liveSessions.filter((session) => !hiddenByArchive(session, liveById, archived));
+  const [sessionStates, blank] = await Promise.all([
+    readSessionStates(ctx, candidates),
+    readBlankSessions(ctx, candidates),
+  ]);
+  const sessions = candidates.filter((session) => !blank.has(String(session.id)));
   const agents = ctx.get?.('agents') as AgentService | undefined;
   const locale: PluginLocale = getLocale?.() ?? 'zh';
   const agentList = agents?.list?.() ?? [];

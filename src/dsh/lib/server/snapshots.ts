@@ -313,7 +313,12 @@ export function createSnapshots(deps: SnapshotDeps): Snapshots {
 
   /** Session list sent to the phone, with question details only when enabled. */
   async function consoleSessions(): Promise<SessionList> {
-    const sessions = await collectSessions(state.ctx, state.pending, state.effectiveLocale);
+    const sessions = await collectSessions(
+      state.ctx,
+      state.pending,
+      state.effectiveLocale,
+      state.archives,
+    );
     if (settings().notifications.pushQuestions) return sessions;
     return sessions.map((session) => session.pending
       ? { ...session, pending: { ...session.pending, questions: [], answerable: false } }
