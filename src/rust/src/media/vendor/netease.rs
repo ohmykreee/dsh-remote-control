@@ -984,9 +984,21 @@ pub fn cdp_media() -> Option<Media> {
     // transport control, but only an explicitly seekable SMTC session may
     // report a seekable timeline to the client.
     media.can_seek = false;
-    media.thumbnail_type = track.cover_data_url.as_deref().and_then(data_url_mime);
-    media.thumbnail = track.cover_data_url;
-    media.thumbnail_url = track.cover_url;
+    // The page can encode the cover itself. Once it did, that data URL is the
+    // only artwork the console needs: keeping the CDN URL next to it makes the
+    // phone swap sources mid-track, because the data URL only shows up after the
+    // page finished fetching the image. The URL stays as the fallback for the
+    // polls before the data URL is ready, or when the fetch failed.
+    match track.cover_data_url {
+        Some(data_url) => {
+            media.thumbnail_type = data_url_mime(&data_url);
+            media.thumbnail = Some(data_url);
+            media.thumbnail_url = None;
+        }
+        None => {
+            media.thumbnail_url = track.cover_url;
+        }
+    }
     media.track_id = track.track_id;
     media.liked = track.liked;
     media.can_like = track.can_like;

@@ -269,13 +269,26 @@ const urlFirst = await coverSample(null, {
   thumbnailUrl: 'https://cdn.example/later.jpg',
 });
 assert.equal(urlFirst.thumbnail, null);
-const upgraded = await coverSample(coverA, {
+const keptUrl = await coverSample(coverA, {
   title: 'Url Then Inline',
   thumbnailUrl: 'https://cdn.example/later.jpg',
 });
-assert.equal(upgraded.thumbnail, coverA, 'inline artwork upgrades a URL-only cover while playing');
+assert.equal(keptUrl.thumbnail, null, 'a loadable URL is not replaced by a late inline cover');
+assert.equal(keptUrl.thumbnailUrl, 'https://cdn.example/later.jpg');
+
+// A URL the browser cannot open is worth replacing with the inline image.
+const localFirst = await coverSample(null, {
+  title: 'Local Then Inline',
+  thumbnailUrl: 'file:///tmp/cover.png',
+});
+assert.equal(localFirst.thumbnail, null);
+const upgraded = await coverSample(coverA, {
+  title: 'Local Then Inline',
+  thumbnailUrl: 'file:///tmp/cover.png',
+});
+assert.equal(upgraded.thumbnail, coverA, 'inline artwork replaces an unloadable URL while playing');
 assert.equal(
-  (await coverSample(coverB, { title: 'Url Then Inline', thumbnailUrl: 'https://cdn.example/later.jpg' })).thumbnail,
+  (await coverSample(coverB, { title: 'Local Then Inline', thumbnailUrl: 'file:///tmp/cover.png' })).thumbnail,
   coverA,
   'the upgraded cover is held too',
 );

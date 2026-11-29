@@ -76,8 +76,10 @@ function adoptCover(hold: CoverHold, media: PublicMedia, playing: boolean): void
  *
  * The artwork is replaced only when the track changes, when playback was paused
  * or resumed in between, when the previous report had no artwork at all, or when
- * an inline (base64) cover upgrades a URL-only one — that last case matters for
- * NetEase, which often advertises a cover URL before the real inline artwork.
+ * an inline (base64) cover upgrades a URL the console cannot load. A plain
+ * `http(s)` URL stays while playing: the inline cover only arrives after the
+ * player fetched the image, and swapping sources mid-track would flip the
+ * artwork on the phone.
  */
 function holdCover(hold: CoverHold, media: PublicMedia, playing: boolean): void {
   const key = coverKey(media);
@@ -89,7 +91,11 @@ function holdCover(hold: CoverHold, media: PublicMedia, playing: boolean): void 
 
   const unchanged = hold.thumbnail === media.thumbnail && hold.thumbnailUrl === media.thumbnailUrl;
   const resumed = !hold.playing && playing;
-  const upgrade = Boolean(inlineArtwork(media)) && !inlineArtwork(hold);
+  // A URL the browser can open is already on screen; replacing it with a late
+  // inline cover would flip the artwork mid-track. Only a URL the console cannot
+  // load is worth upgrading to the inline image.
+  const unloadableUrl = Boolean(hold.thumbnailUrl) && !/^https?:/i.test(hold.thumbnailUrl ?? '');
+  const upgrade = Boolean(inlineArtwork(media)) && !inlineArtwork(hold) && unloadableUrl;
   // Same track, still playing, artwork already known: a different report is the
   // player re-encoding or dropping the cover, not a new song.
   const ignore = playing && !resumed && hasArtwork(hold) && !upgrade;
