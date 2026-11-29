@@ -94,7 +94,9 @@
 
 - `Panel` 包装 shadcn Card 作为统一容器；按钮、Badge、Slider、Dialog、ScrollArea 优先用 `$lib/components/ui`；图标统一 Lucide。
 - 只在组件原有 class 上覆盖样式；没有 hover 过渡 / 缩放。
-- 开启「减少动态效果」时：导航点按直接换页，音乐进度收平，麦克风电平环与加载动画静止；手势滑动不受影响。
+- 换曲时 `MusicPage` 先按与 `<img>` 相同的 `referrerpolicy` 预载封面，解码后才更新 `coverSrc`：模糊背景与封面都等这张图就绪，旧图一直留在屏上，不会闪空白。背景用内置 `fade` 交叉过渡。
+- 封面用 `lib/flip3d.ts` 的 3D 翻面：内置过渡只动 translate / scale / opacity，没有旋转。`flip3d` 从 180° 转到 0°，背面 `backface-visibility: hidden`，旧图 0°→-180°，两半拼成一次连续翻面。`{#key}` 必须直接包住要转的元素——现在是整张 `.cover-card`，边框 / 圆角和阴影跟着一起转；中间夹 `{#if}` 会让 intro / outro 整个丢掉。所以无封面或加载失败时卡片仍挂载，用 `is-empty` 隐藏，占位由 `{#if}` + `fade` 处理。
+- 开启「减少动态效果」时：导航点按直接换页，音乐进度收平，封面直接切换（不翻面、不淡入），麦克风电平环与加载动画静止；手势滑动不受影响。
 - 文案全部走 `t()`（`i18n.svelte.ts`）；日期用 `localeTag()`；`applySettings()` 调 `setLocale()`，切换语言无需刷新。
 - 例外：农历日期与节气只对中文有意义，`format.ts` 在非中文时返回空；`sourceLabel` 里的品牌名不翻译。
 - `<html lang>` 初始为 `en-US`，收到第一个设置快照后才切到实际语言；不要在 `index.html` 里写死中文。

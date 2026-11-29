@@ -2,6 +2,9 @@
   import { app } from '../state.svelte';
   import { sourceLabel } from '../format';
   import { t } from '../i18n.svelte';
+  import { motion } from '../reduced-motion.svelte';
+  import { fade } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import Radio from '@lucide/svelte/icons/radio';
   import MusicControls from './MusicControls.svelte';
@@ -12,23 +15,62 @@
   const volume = $derived(payload?.volume ?? null);
   const thumbnail = $derived(media?.thumbnail || media?.thumbnailUrl || '');
   const source = $derived(media ? String(media.appName || '').trim() || sourceLabel(media.appId) : t('mediaFallback'));
+
+  // Decode the next artwork before showing it: the cover and the blurred backdrop
+  // both swap only once the new picture is ready, so a track change never blanks
+  // them and the old picture stays until then. The probe uses the same referrer
+  // policy as the two <img> tags, so all three share one cache entry.
+  let coverSrc = $state('');
+  let failedSrc = $state('');
+  $effect(() => {
+    const src = thumbnail;
+    if (!src) {
+      coverSrc = '';
+      return;
+    }
+    if (src === coverSrc || src === failedSrc) return;
+
+    const probe = new Image();
+    probe.referrerPolicy = 'no-referrer';
+    let live = true;
+    probe.onload = () => {
+      if (live) coverSrc = src;
+    };
+    probe.onerror = () => {
+      if (!live) return;
+      failedSrc = src;
+      coverSrc = '';
+    };
+    probe.src = src;
+
+    return () => {
+      live = false;
+    };
+  });
+
+  // Key transitions run from JS, so the global CSS reduced-motion rule cannot
+  // shorten them; drop the duration here instead.
+  const backdropFade = $derived(motion.reduced ? { duration: 0 } : { duration: 560, easing: cubicOut });
 </script>
 
-{#if thumbnail}
+{#key coverSrc}
   <img
     class="music-backdrop"
-    src={thumbnail}
+    class:is-empty={!coverSrc}
+    src={coverSrc || undefined}
     alt=""
     aria-hidden="true"
     draggable="false"
     referrerpolicy="no-referrer"
+    in:fade={backdropFade}
+    out:fade={backdropFade}
   />
-{/if}
+{/key}
 <div class="music-wash" aria-hidden="true"></div>
 
 <div class="music-layout">
   <div class="music-visual">
-    <MusicCover {media} />
+    <MusicCover {media} src={coverSrc} />
     <div class="mt-4 flex max-w-full items-center gap-2">
       <Badge
         variant="outline"
@@ -56,6 +98,10 @@
     filter: blur(55px) saturate(1.2);
     opacity: 0.42;
     pointer-events: none;
+  }
+
+  .music-backdrop.is-empty {
+    visibility: hidden;
   }
 
   .music-wash {
