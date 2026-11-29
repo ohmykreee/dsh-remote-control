@@ -45,6 +45,10 @@
 
     return () => {
       live = false;
+      // Abort a probe that is still in flight: a cover URL that never answers
+      // would otherwise keep its request (and connection) around after the next
+      // track has already replaced it.
+      probe.removeAttribute('src');
     };
   });
 
