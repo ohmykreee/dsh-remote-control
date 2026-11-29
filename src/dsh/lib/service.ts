@@ -146,7 +146,11 @@ export function createRemoteControlService(
     }
     hub?.pushSettings(true);
     if (next.pageEnabled.home) {
-      if (JSON.stringify(before.notifications) !== JSON.stringify(next.notifications) || !before.pageEnabled.home) {
+      if (!before.pageEnabled.home) {
+        // Reopening the home page publishes one complete snapshot (icons are
+        // incremental); a settings change alone only refreshes the view.
+        void hub?.pushNotifications(true, true);
+      } else if (JSON.stringify(before.notifications) !== JSON.stringify(next.notifications)) {
         void hub?.pushNotifications(true);
       }
       if (JSON.stringify(before.weather) !== JSON.stringify(next.weather) || !before.pageEnabled.home) {
@@ -162,7 +166,7 @@ export function createRemoteControlService(
         void hub?.pushSessions(true);
       }
     }
-    if (next.pageEnabled.music && !before.pageEnabled.music) void hub?.pushMedia(true);
+    if (next.pageEnabled.music && !before.pageEnabled.music) void hub?.pushMedia(true, true);
     if (next.pageEnabled.performance && !before.pageEnabled.performance) void hub?.pushPerformance(true);
     return next;
   }

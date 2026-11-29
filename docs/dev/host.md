@@ -7,7 +7,7 @@ Host 代码在 `src/dsh/lib`，由 `src/dsh/lib/service.ts` 组合，运行在 D
 ## 模块职责
 
 - `service.ts`：组合根，启动 / 关闭 / 重启 LAN 服务、应用设置、`dispose()`。
-- `server/*`：`state` 创建运行时对象，`http` 处理 JSON / cookie / CIDR / 同源，`remote` 管 LAN 生命周期与上传，`ws` 是手写 WebSocket 传输，`hub` 管连接 / 推送 / 动作分发，`snapshots` 产快照，`routes` 是侧边栏环回 API。
+- `server/*`：`state` 创建运行时对象，`http` 处理 JSON / cookie / CIDR / 同源，`remote` 管 LAN 生命周期与上传，`ws` 是手写 WebSocket 传输，`hub` 管连接 / 推送 / 动作分发，`snapshots` 产快照，`lean` 从后续快照里裁掉未变的内联封面 / 通知图标，`routes` 是侧边栏环回 API。
 - `settings/`、`sessions/`、`quickqa/`：设置与迁移、会话与问询、快速问答（见 [`quickqa.md`](quickqa.md)）。
 - `weather/`、`cache/`、`notifications/`、`apps/`、`performance/`、`media/enrich`、`account/`、`i18n/`、`shared/`：各自领域服务。
 
@@ -130,7 +130,7 @@ Host 代码在 `src/dsh/lib`，由 `src/dsh/lib/service.ts` 组合，运行在 D
 3. 先回 `action-result`（成功 / 失败）；
 4. 成功后立即广播新的 `media` 快照。
 
-不要改成只广播快照或静默吞错。
+不要改成只广播快照或静默吞错。广播前 `lean` 会按需删掉未变的内联 `thumbnail`（`thumbnailUrl` 照发），手机端补回上一份；规则见 [`protocol.md`](protocol.md#帧外形)。
 
 ## 会话与远程问询
 
@@ -195,4 +195,5 @@ Host 代码在 `src/dsh/lib`，由 `src/dsh/lib/service.ts` 组合，运行在 D
 - `test/dsh/settings.mjs`：语言解析、设置迁移 / 校验、公开快照、字典对齐。
 - `test/dsh/quickqa.mjs`：见 [`quickqa.md`](quickqa.md)。
 - `test/dsh/media.mjs`：媒体缓存、seek、daemon。
+- `test/dsh/lean.mjs`：增量快照的裁剪规则（内联封面 / 通知图标、URL 照发、reset）。
 - `test/dsh/notifications.mjs`、`weather.mjs`：通知映射、天气迁移 / 配额 / 城市。

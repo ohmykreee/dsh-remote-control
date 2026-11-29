@@ -19,6 +19,64 @@ let reconnectDelay = 1000;
 let handlers: LiveHandlers = {};
 let disposed = false;
 
+/**
+ * How often the console proves the link is still alive, and how long it waits
+ * for the reply.
+ *
+ * The Host's own pings are WebSocket protocol frames: the browser answers them
+ * without involving this code, so a connection that silently dies (NAT timeout,
+ * a sleeping access point, a proxy dropping an idle connection) stays `OPEN`
+ * forever and the page never reconnects. A JSON ping every 30 s also keeps
+ * common reverse proxies (60 s idle timeout by default) from closing a quiet
+ * session, and costs one tiny frame per half minute.
+ */
+const PING_INTERVAL = 30_000;
+const PONG_TIMEOUT = 12_000;
+
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let pongTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Any frame — a snapshot or the pong itself — proves the link still works. */
+function clearPongDeadline(): void {
+  if (!pongTimer) return;
+  clearTimeout(pongTimer);
+  pongTimer = null;
+}
+
+function stopHeartbeat(): void {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+  clearPongDeadline();
+}
+
+function sendPing(next: WebSocket): void {
+  if (next.readyState !== WebSocket.OPEN) return;
+  try {
+    next.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
+  } catch {
+    return;
+  }
+  clearPongDeadline();
+  pongTimer = setTimeout(() => {
+    // Nothing came back: the socket only looks open. Closing lets the close
+    // handler schedule a reconnect instead of freezing on the last snapshot.
+    pongTimer = null;
+    stopHeartbeat();
+    try {
+      next.close();
+    } catch {
+      /* ignore */
+    }
+  }, PONG_TIMEOUT);
+}
+
+function startHeartbeat(next: WebSocket): void {
+  stopHeartbeat();
+  heartbeatTimer = setInterval(() => sendPing(next), PING_INTERVAL);
+}
+
 export function configureLive(nextHandlers: LiveHandlers): void {
   handlers = nextHandlers || {};
 }
@@ -55,9 +113,11 @@ export function connectLive(): void {
   socket = next;
   next.addEventListener('open', () => {
     reconnectDelay = 1000;
+    startHeartbeat(next);
     handlers.onOpen?.();
   });
   next.addEventListener('message', (event) => {
+    clearPongDeadline();
     try {
       handlers.onMessage?.(JSON.parse(event.data as string) as ServerMessage);
     } catch {
@@ -65,6 +125,7 @@ export function connectLive(): void {
     }
   });
   next.addEventListener('close', () => {
+    stopHeartbeat();
     if (socket === next) socket = null;
     handlers.onClose?.();
     scheduleReconnect();
@@ -89,12 +150,19 @@ function scheduleReconnect(): void {
 }
 
 export function refreshLive(): void {
-  if (!isLiveOpen()) connectLive();
-  else sendLive({ type: 'refresh' });
+  if (!isLiveOpen()) {
+    connectLive();
+    return;
+  }
+  sendLive({ type: 'refresh' });
+  // The page may have just woken up with a dead socket; probe right away instead
+  // of waiting for the next scheduled ping.
+  if (socket) sendPing(socket);
 }
 
 export function disposeLive(): void {
   disposed = true;
+  stopHeartbeat();
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;

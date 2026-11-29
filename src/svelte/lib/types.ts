@@ -118,7 +118,7 @@ export interface NotificationItem {
   appName?: string;
   title?: string;
   body?: string;
-  avatar?: string;
+  avatar?: string | null;
   receivedAt?: number;
 }
 
@@ -338,6 +338,7 @@ export interface ConsoleState {
 export type ClientMessage =
   | { type: 'settings' }
   | { type: 'refresh' }
+  | { type: 'ping' }
   | { type: 'action'; action: string; value?: number | boolean }
   | { type: 'answer-question'; sessionId: string; requestId: string; answers: QuestionAnswerItem[] }
   | { type: 'quickqa-ask'; text: string; workspaceId?: string; sessionId?: string; imageId?: string }

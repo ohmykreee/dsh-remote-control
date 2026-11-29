@@ -9,12 +9,14 @@ import {
   normalizePageThemeColor,
   normalizePomodoro,
 } from './settings-normalize';
+import { mergeMediaCover, mergeNotificationAvatars } from './snapshot-merge';
 import { setWakeLockEnabled } from './wake-lock';
 import { configureLive, connectLive, disposeLive, isLiveOpen, sendLive } from './ws';
 import type {
   ConsoleSettings,
   ConsoleState,
   MediaPayload,
+  NotificationsData,
   OverviewData,
   QuestionAnswerItem,
   ServerMessage,
@@ -266,12 +268,24 @@ function withQuickQaSession(sessions: SessionItem[]): SessionItem[] {
   return [...sessions, overlay];
 }
 
+/**
+ * Icons the Host may leave out of later notification snapshots. Rebuilt from
+ * every snapshot, because the Host prunes its own memory the same way.
+ */
+let notificationAvatars = new Map<string, string>();
+
+function hydrateNotifications(view: NotificationsData | null | undefined): NotificationsData | null {
+  const merged = mergeNotificationAvatars(view ?? null, notificationAvatars);
+  notificationAvatars = merged.avatars;
+  return merged.view;
+}
+
 function applyOverview(data: OverviewData | undefined): void {
   if (!data) return;
   app.overview = data;
   applySettings(data.settings);
   app.weather = data.weather ?? null;
-  app.notifications = data.notifications ?? null;
+  app.notifications = hydrateNotifications(data.notifications);
   app.account = data.account ?? null;
   app.sessions = withQuickQaSession(Array.isArray(data.sessions) ? data.sessions : []);
   app.sessionsError = data.sessionsError || null;
@@ -279,7 +293,17 @@ function applyOverview(data: OverviewData | undefined): void {
 }
 
 function applyMedia(payload: MediaPayload | undefined): void {
-  app.media = payload ?? null;
+  if (!payload) {
+    app.media = null;
+    return;
+  }
+  // The Host omits an unchanged cover; keep showing the artwork we already have.
+  const previous = app.media?.media?.media ?? null;
+  const next = payload.media?.media ?? null;
+  const merged = mergeMediaCover(previous, next);
+  app.media = merged === next
+    ? payload
+    : { ...payload, media: payload.media ? { ...payload.media, media: merged } : payload.media };
 }
 
 function handleMessage(message: ServerMessage): void {
@@ -296,7 +320,7 @@ function handleMessage(message: ServerMessage): void {
       app.weather = message.data ?? null;
       break;
     case 'notifications':
-      app.notifications = message.data ?? null;
+      app.notifications = hydrateNotifications(message.data);
       break;
     case 'sessions':
       app.sessions = withQuickQaSession(Array.isArray(message.data) ? message.data : []);

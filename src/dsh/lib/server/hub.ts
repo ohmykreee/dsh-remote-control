@@ -10,6 +10,7 @@ import { finiteNumber, safeString, serializeError } from '../shared/util.js';
 import type { InfoPayload, RemoteServer } from './remote.js';
 import type { ServiceState } from './state.js';
 import type { Snapshots } from './snapshots.js';
+import { createHandshakeGate, createMediaDelta, createNotificationDelta } from './lean.js';
 import { createWebSocketHub } from './ws.js';
 
 export interface HubController {
@@ -19,10 +20,10 @@ export interface HubController {
   pushSettings(force?: boolean): void;
   pushClients(): void;
   pushSessions(force?: boolean): Promise<void>;
-  pushNotifications(force?: boolean): Promise<void>;
+  pushNotifications(force?: boolean, full?: boolean): Promise<void>;
   pushAccount(force?: boolean): Promise<void>;
   pushWeather(force?: boolean): Promise<void>;
-  pushMedia(force?: boolean): Promise<void>;
+  pushMedia(force?: boolean, full?: boolean): Promise<void>;
   pushPerformance(force?: boolean): Promise<void>;
   closeAll(reason?: string): void;
   close(id: string, reason?: string): void;
@@ -42,13 +43,25 @@ export function createHubController(
   const lastSnapshots = new Map<string, string>();
   let notificationsBusy = false;
   let mediaBusy = false;
+  // Large data URLs travel once: later snapshots leave an unchanged cover or
+  // icon out and the page keeps what it already shows (see server/lean.ts).
+  const mediaDelta = createMediaDelta();
+  const notificationDelta = createNotificationDelta();
+  // Clients still receiving their initial snapshot: incremental frames wait until
+  // it has landed (see createHandshakeGate).
+  const handshakes = createHandshakeGate();
   let accountBusy = false;
   let weatherBusy = false;
   let performanceBusy = false;
   const settings = (): ReturnType<ServiceState['settingsStore']['get']> => state.settingsStore.get();
   let lastVoiceReady: boolean | null = null;
 
-  function push(type: string, data: unknown, force: boolean = false): void {
+  function push(
+    type: string,
+    data: unknown,
+    force: boolean = false,
+    predicate?: (client: WebSocketClient) => boolean,
+  ): void {
     if (!hub || hub.size() === 0) return;
     let serialized: string;
     try {
@@ -58,7 +71,26 @@ export function createHubController(
     }
     if (!force && lastSnapshots.get(type) === serialized) return;
     lastSnapshots.set(type, serialized);
-    hub.broadcast({ type, data });
+    hub.broadcast({ type, data }, predicate ?? null);
+  }
+
+  /** An incremental frame only makes sense once the handshake has landed. */
+  function readyForIncremental(client: WebSocketClient): boolean {
+    return handshakes.allows(client.id);
+  }
+
+  function markIncrementalGap(): void {
+    handshakes.noteBroadcast();
+  }
+
+  /** Complete snapshot again when a newcomer may have missed a broadcast. */
+  function settleInitial(client: WebSocketClient): void {
+    handshakes.release(client.id);
+    if (!handshakes.takeReset()) return;
+    mediaDelta.reset();
+    notificationDelta.reset();
+    lastSnapshots.delete('media');
+    lastSnapshots.delete('notifications');
   }
 
   async function pushSessions(force: boolean = false): Promise<void> {
@@ -69,15 +101,21 @@ export function createHubController(
     } catch {
       return;
     }
+    if (!settings().pageEnabled.sessions) return;
     push('sessions', sessions, force);
   }
 
-  async function pushNotifications(force: boolean = false): Promise<void> {
+  async function pushNotifications(force: boolean = false, full: boolean = false): Promise<void> {
     if (!hub || hub.size() === 0 || notificationsBusy || !settings().pageEnabled.home) return;
+    // `full` is the page-reopened path: forget what the icons memory held so this
+    // snapshot carries every icon again.
+    if (full) notificationDelta.reset();
     notificationsBusy = true;
     try {
       const view = await snapshots.getNotificationsView();
-      push('notifications', view, force);
+      if (!settings().pageEnabled.home) return;
+      markIncrementalGap();
+      push('notifications', notificationDelta.lean(view), force, readyForIncremental);
     } finally {
       notificationsBusy = false;
     }
@@ -88,6 +126,7 @@ export function createHubController(
     accountBusy = true;
     try {
       const value = await snapshots.getAccountView();
+      if (!settings().pageEnabled.sessions) return;
       push('account', value, force);
     } finally {
       accountBusy = false;
@@ -99,18 +138,24 @@ export function createHubController(
     weatherBusy = true;
     try {
       const value = await snapshots.getWeatherView();
+      if (!settings().pageEnabled.home) return;
       push('weather', value, force);
     } finally {
       weatherBusy = false;
     }
   }
 
-  async function pushMedia(force: boolean = false): Promise<void> {
+  async function pushMedia(force: boolean = false, full: boolean = false): Promise<void> {
     if (!hub || hub.size() === 0 || mediaBusy || !settings().pageEnabled.music) return;
+    // `full` is the page-reopened path: forget the cover memory so this snapshot
+    // carries the artwork again.
+    if (full) mediaDelta.reset();
     mediaBusy = true;
     try {
       const value = await snapshots.buildMedia();
-      push('media', value, force);
+      if (!settings().pageEnabled.music) return;
+      markIncrementalGap();
+      push('media', mediaDelta.lean(value), force, readyForIncremental);
     } finally {
       mediaBusy = false;
     }
@@ -122,6 +167,7 @@ export function createHubController(
     performanceBusy = true;
     try {
       const value = await snapshots.getPerformanceView(force);
+      if (!settings().pageEnabled.performance) return;
       push('performance', value, force);
     } finally {
       performanceBusy = false;
@@ -196,6 +242,7 @@ export function createHubController(
   }
 
   async function sendInitial(client: WebSocketClient): Promise<void> {
+    handshakes.hold(client.id);
     try {
       client.send({ type: 'welcome', settings: snapshots.remoteSettings() });
       const enabled = settings().pageEnabled;
@@ -210,13 +257,32 @@ export function createHubController(
         client.send({ type: 'media', data: media });
         lastSnapshots.set('media', JSON.stringify(media));
       }
+      if (!media?.media?.media) {
+        // The client saw no media (page off, probe failure or nothing playing):
+        // the next broadcast must neither be deduped away nor lose the cover it
+        // never received.
+        mediaDelta.reset();
+        lastSnapshots.delete('media');
+      }
+      if (!overview.notifications.available) {
+        // Degraded view: this client has no icons, so the next snapshot must not
+        // be deduped away or lose the icons it never received.
+        notificationDelta.reset();
+        lastSnapshots.delete('notifications');
+      }
       if (performanceView) {
         client.send({ type: 'performance', data: performanceView });
         lastSnapshots.set('performance', JSON.stringify(performanceView));
+      } else {
+        lastSnapshots.delete('performance');
       }
       client.send({ type: 'clients', data: hub?.info?.() ?? [] });
     } catch (errorValue) {
       client.send({ type: 'error', error: serializeError(errorValue) });
+      // No full snapshot reached this client; the next broadcast must be complete.
+      handshakes.noteBroadcast();
+    } finally {
+      settleInitial(client);
     }
   }
 
@@ -312,6 +378,7 @@ export function createHubController(
       },
       onClose(client: WebSocketClient): void {
         quickqa.detach(client.id);
+        settleInitial(client);
         if (!hub || hub.size() === 0) stopLoops();
         pushClients();
       },

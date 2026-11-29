@@ -15,6 +15,7 @@ type AccountSnapshot = Awaited<ReturnType<ServiceState['account']['getAccount']>
 type WeatherSnapshot = Awaited<ReturnType<ServiceState['weather']['getWeather']>>;
 type PerformanceSnapshot = Awaited<ReturnType<ServiceState['performance']['sample']>>;
 type MediaSnapshot = Awaited<ReturnType<ServiceState['adapters']['media']['getState']>>;
+export type { MediaSnapshot };
 type SessionList = SessionSummary[];
 
 /** Filtered notification view built from a raw probe payload. */

@@ -39,8 +39,9 @@
 
 | 模块 | 规则 |
 |---|---|
-| `state.svelte.ts` | 持有 WebSocket 快照、设置、页面状态；`applySettings()` 应用语言 / 主题 / 页面主题色 / 计时器 / 唤醒锁 / 自定义地址 |
-| `ws.ts` | 连接与重连；`sendLive()` 在断开时返回 false；握手的 `?token=` 来自 `session-token.ts` |
+| `state.svelte.ts` | 持有 WebSocket 快照、设置、页面状态；`applySettings()` 应用语言 / 主题 / 页面主题色 / 计时器 / 唤醒锁 / 自定义地址；`applyMedia()` / `applyOverview()` 调 `snapshot-merge.ts` 补回 Host 省略的内联封面 / 图标 |
+| `ws.ts` | 连接与重连；每 30 s 发应用层 `ping`、12 s 内无帧即关闭重连（[`protocol.md`](protocol.md#心跳)）；`sendLive()` 在断开时返回 false；握手的 `?token=` 来自 `session-token.ts` |
+| `snapshot-merge.ts` | 增量快照的补回规则：`thumbnail` 缺失才继承、`null` 才回退到 `thumbnailUrl`、两者都在优先内联图；通知图标按 `id` 补回 |
 | `session-token.ts` | Host 轮换令牌后经 `token` 帧下发；只存内存，重签 `dsh_rc` cookie 并供下一次握手使用 |
 | `media.ts` | 播放状态、可 seek 判定、进度钳制 |
 | `session-tree.ts` | 父子会话分组、孤儿 / 环路兜底 |

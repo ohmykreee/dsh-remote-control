@@ -70,13 +70,23 @@
 - 只处理文本帧，不支持分片；
 - 单条消息上限 256 KiB；
 - 客户端帧必须带 mask；
-- 25 s 发 ping，70 s 没有 pong 视为 stale；
+- 25 s 发传输层 ping，70 s 没有 pong 视为 stale。这些是 WebSocket 协议帧，浏览器自动回 pong，页面 JS 看不到；
 - 没有 permessage-deflate，不要依赖压缩。
+
+### 心跳
+
+手机端每 30 s 发一条 `{ type: 'ping' }`，12 s 内没收到任何帧就关闭 socket、走正常重连；页面回到前台时（`visibilitychange`）立即补发一次 `refresh` + `ping` 做探测。30 s 低于常见反向代理 60 s 的空闲超时，既能保住安静时段的连接，又不会给链路增加可见负担；Host 只回一条 `pong`。传输层自己的 ping / stale 判定不变，两层互不替代。
 
 ### 帧外形
 
 - `welcome` 用 `{ type: 'welcome', settings }`；其余快照用 `{ type, data }`；`error` 用 `{ type: 'error', error }`。不要“统一”这些字段，客户端已按此解析。
-- 服务端推送的是**完整快照**，不是增量。`hub.push()` 对序列化结果做等值去重（`force` 时跳过），客户端整体替换对应状态，不做合并。
+- 服务端推送的是**完整快照**：`hub.push()` 对序列化结果做等值去重（`force` 时跳过），客户端整体替换对应状态，只做下面这一处合并。
+- 大块的**内联 base64** 只发一次：`server/lean.ts` 在值未变时把封面的 `thumbnail`（连同 `thumbnailType`）和通知条目的 `avatar` 从后续快照里删掉。被删字段的含义是「和你已经收到的一样」，显式 `null` 仍然是「明确没有」。普通 `thumbnailUrl` 很小，每次照发，不依赖继承。
+- 手机端 `snapshot-merge.ts` 按字段补回：`thumbnail` 缺失才继承上一份，`thumbnail` 为 `null` 时回退到 `thumbnailUrl`，两者都在时优先内联图；通知图标按条目 id 补回。
+- 只会把**广播**记为「已发送」；`refresh` / 连接时发给单个客户端的 payload 不推进记忆。
+- 页面关闭期间不推送。重新打开时 `applySettings` 检测到 false→true，强制推送一次完整快照（媒体 / 通知 / 天气 / 会话 / 余额 / 性能），不等下一个轮询周期；媒体与通知先清空增量记忆再发，所以这次一定带封面 / 图标。
+- 连接时如果某个快照是降级的（媒体没有内容、通知不可用），对应记忆和去重都会被清掉，下一次推送重新发全量。
+- 握手期间不发增量：`sendInitial` 先发 `welcome`，media / notifications 要等构建完成，这期间新客户端跳过增量帧（`createHandshakeGate`）。若窗口内发生过广播，握手结束后清空记忆与去重，下一次广播恢复全量——否则旧快照可能把封面回退到上一首，或被去重吞掉。
 - `clients` 每次都会强制推送；`welcome` / `overview` 在连接时单独发送。
 
 ### 服务端 → 手机端
