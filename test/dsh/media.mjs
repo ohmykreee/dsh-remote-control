@@ -212,6 +212,81 @@ assert.equal(state.volume.backend, 'rust');
 await assert.rejects(() => adapter.control('playpause'), /native probe not built|native probe unavailable/);
 await assert.rejects(() => adapter.control('like'), /不支持修改红心|native probe not built|native probe unavailable/);
 
+/* ------------------------------------------------------------ cover hold */
+
+// Players re-encode or drop the cover while the same track keeps playing; the
+// enricher holds the first artwork until the track or playback state changes.
+const coverEnrichment = createMediaEnrichment();
+let coverClock = t0 + 30_000;
+function coverSample(thumbnail, options = {}) {
+  const {
+    title = 'Held Cover',
+    thumbnailUrl = 'https://cdn.example/cover.jpg',
+    playbackStatus = 'Playing',
+  } = options;
+  coverClock += 1000;
+  return coverEnrichment.enrich({
+    ok: true,
+    sampledAt: coverClock,
+    media: {
+      appId: 'netease',
+      title,
+      artist: 'Artist',
+      album: 'Album',
+      playbackStatus,
+      position: 10,
+      startTime: 0,
+      endTime: 200,
+      thumbnail,
+      thumbnailUrl,
+    },
+  });
+}
+
+const coverA = 'data:image/jpeg;base64,AAAA';
+const coverB = 'data:image/jpeg;base64,BBBB';
+
+assert.equal((await coverSample(coverA)).thumbnail, coverA);
+assert.equal((await coverSample(coverB)).thumbnail, coverA, 'a re-encoded cover is ignored while playing');
+assert.equal((await coverSample(null)).thumbnail, coverA, 'a transiently missing cover is ignored while playing');
+assert.equal(
+  (await coverSample(coverB, { thumbnailUrl: 'https://cdn.example/cover-2.jpg' })).thumbnail,
+  coverA,
+  'cache URL rotation is ignored too',
+);
+
+const paused = await coverSample(coverB, { playbackStatus: 'Paused' });
+assert.equal(paused.thumbnail, coverB, 'a pause makes the player re-read the cover');
+const resumed = await coverSample(coverA);
+assert.equal(resumed.thumbnail, coverA, 'the first report after resuming is accepted');
+assert.equal((await coverSample(coverB)).thumbnail, coverA, 'then noise is ignored again');
+
+const nextTrack = await coverSample(coverB, { title: 'Another Song' });
+assert.equal(nextTrack.thumbnail, coverB, 'a new track always takes its own cover');
+
+const urlFirst = await coverSample(null, {
+  title: 'Url Then Inline',
+  thumbnailUrl: 'https://cdn.example/later.jpg',
+});
+assert.equal(urlFirst.thumbnail, null);
+const upgraded = await coverSample(coverA, {
+  title: 'Url Then Inline',
+  thumbnailUrl: 'https://cdn.example/later.jpg',
+});
+assert.equal(upgraded.thumbnail, coverA, 'inline artwork upgrades a URL-only cover while playing');
+assert.equal(
+  (await coverSample(coverB, { title: 'Url Then Inline', thumbnailUrl: 'https://cdn.example/later.jpg' })).thumbnail,
+  coverA,
+  'the upgraded cover is held too',
+);
+
+coverEnrichment.reset();
+const afterReset = await coverSample(coverB, {
+  title: 'Url Then Inline',
+  thumbnailUrl: 'https://cdn.example/later.jpg',
+});
+assert.equal(afterReset.thumbnail, coverB, 'reset drops the held artwork');
+
 /* ---------------------------------------------------------- daemon bridge */
 
 const BINARY = process.platform === 'win32' ? 'dsh-probe.exe' : 'dsh-probe';

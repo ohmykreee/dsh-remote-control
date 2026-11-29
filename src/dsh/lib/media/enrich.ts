@@ -33,6 +33,79 @@ interface PositionEvidence {
   playing: boolean;
 }
 
+/**
+ * Artwork accepted for the current track.
+ *
+ * Some players re-encode the cover on every poll (NetEase hands over a fresh
+ * base64 data URL or rotates its cache URL), and a report can briefly drop the
+ * cover altogether. Once a track is known to be playing we keep the first
+ * artwork it reported, so the phone does not flip through that noise.
+ */
+interface CoverHold {
+  key: string;
+  thumbnail: string | null;
+  thumbnailUrl: string | null;
+  thumbnailType: string | null;
+  /** Playback state the previous poll reported; a resume re-reads the cover. */
+  playing: boolean;
+}
+
+function inlineArtwork(media: Pick<CoverHold, 'thumbnail'>): string {
+  const value = media.thumbnail;
+  return typeof value === 'string' && value.startsWith('data:') ? value : '';
+}
+
+function hasArtwork(media: Pick<CoverHold, 'thumbnail' | 'thumbnailUrl'>): boolean {
+  return Boolean(inlineArtwork(media) || media.thumbnailUrl);
+}
+
+function coverKey(media: PublicMedia): string {
+  return `${mediaKey(media)}|${media.album}`;
+}
+
+/** Adopt the artwork `media` reports into `hold`. */
+function adoptCover(hold: CoverHold, media: PublicMedia, playing: boolean): void {
+  hold.thumbnail = media.thumbnail;
+  hold.thumbnailUrl = media.thumbnailUrl;
+  hold.thumbnailType = media.thumbnailType;
+  hold.playing = playing;
+}
+
+/**
+ * Ignore artwork noise for the track that is already playing.
+ *
+ * The artwork is replaced only when the track changes, when playback was paused
+ * or resumed in between, when the previous report had no artwork at all, or when
+ * an inline (base64) cover upgrades a URL-only one — that last case matters for
+ * NetEase, which often advertises a cover URL before the real inline artwork.
+ */
+function holdCover(hold: CoverHold, media: PublicMedia, playing: boolean): void {
+  const key = coverKey(media);
+  if (hold.key !== key) {
+    hold.key = key;
+    adoptCover(hold, media, playing);
+    return;
+  }
+
+  const unchanged = hold.thumbnail === media.thumbnail && hold.thumbnailUrl === media.thumbnailUrl;
+  const resumed = !hold.playing && playing;
+  const upgrade = Boolean(inlineArtwork(media)) && !inlineArtwork(hold);
+  // Same track, still playing, artwork already known: a different report is the
+  // player re-encoding or dropping the cover, not a new song.
+  const ignore = playing && !resumed && hasArtwork(hold) && !upgrade;
+
+  if (unchanged) {
+    hold.playing = playing;
+  } else if (ignore) {
+    media.thumbnail = hold.thumbnail;
+    media.thumbnailUrl = hold.thumbnailUrl;
+    media.thumbnailType = hold.thumbnailType;
+    hold.playing = playing;
+  } else {
+    adoptCover(hold, media, playing);
+  }
+}
+
 /** Stateful enricher shared by one media adapter. */
 export interface MediaEnrichment {
   enrich(result: ProbeMediaResult | null | undefined): Promise<PublicMedia | null>;
@@ -103,6 +176,7 @@ export function createMediaEnrichment(
   let progress: ProgressState | null = null;
   let pendingSeek: PendingSeek | null = null;
   let positionEvidence: PositionEvidence | null = null;
+  let cover: CoverHold | null = null;
 
   async function enrich(result: ProbeMediaResult | null | undefined): Promise<PublicMedia | null> {
     const sampledAt = finiteNumber(result?.sampledAt, Date.now()) || Date.now();
@@ -111,6 +185,7 @@ export function createMediaEnrichment(
       progress = null;
       pendingSeek = null;
       positionEvidence = null;
+      cover = null;
       return null;
     }
 
@@ -191,6 +266,10 @@ export function createMediaEnrichment(
 
     media.position = progress.position;
     media.sampledAt = sampledAt;
+
+    cover ??= { key: '', thumbnail: null, thumbnailUrl: null, thumbnailType: null, playing: false };
+    holdCover(cover, media, playing);
+
     return media;
   }
 
@@ -203,6 +282,7 @@ export function createMediaEnrichment(
     progress = null;
     pendingSeek = null;
     positionEvidence = null;
+    cover = null;
   }
 
   return { enrich, markSeek, reset };

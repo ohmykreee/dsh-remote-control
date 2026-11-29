@@ -66,6 +66,12 @@ seek 规则：
 - `smtc-partial` 是 Windows 的 `providerDetail` 字符串；Linux / macOS 用的是 `mpris` / `mediaremote` 等。
 - Node 侧 `media/enrich.ts` 会再次校验 `provider === 'system'`、时间轴和位置证据；CDP、私有、无障碍来源不会出现可拖动进度条。手机端 `isSeekable()` 还要求 `positionReported === true`。
 
+## 封面去抖
+
+`media/enrich.ts` 为每个 adapter 记住当前曲目的封面。同一个 `appId + 标题 + 艺术家 + 专辑` 且**一直处于 Playing**（中间没有暂停、也没有恢复）时，探针后续报出的新封面一律忽略：网易云 CDP 每轮可能重新编码 base64、轮换缓存 URL，或偶尔报空，这些都不该让手机端翻面。
+
+只有这几种情况会换封面：曲目变化、暂停或恢复、此前完全没有封面、URL-only 升级为内联 base64（网易云经常先给 URL 再给内联图）。忽略时返回上一份封面值，快照看它就是没变，增量推送不会带封面，手机端也不会切图。
+
 ## 传输控制
 
 传输控制走 `vendor::control`：
