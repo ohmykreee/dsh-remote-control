@@ -13,26 +13,31 @@ export interface MenuIconProps {
   name: string;
 }
 
-/** Sidebar launcher glyph: a phone beside a broadcast signal. */
+/** Sidebar launcher glyph: a compact dashboard with a chart, bars, and play. */
 export function PanelIcon({ size = 20, active = false }: PanelIconProps): React.ReactElement {
   return h('svg', {
     width: size,
     height: size,
     viewBox: '0 0 24 24',
     fill: 'none',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
     'aria-hidden': true,
     style: { display: 'block', color: active ? 'var(--dsw-alias-brand-primary)' : 'currentColor' },
   },
-  h('rect', { x: 4.2, y: 2.8, width: 15.6, height: 18.4, rx: 4, stroke: 'currentColor', strokeWidth: 1.7 }),
-  h('path', { d: 'M9.3 18.1h5.4', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' }),
-  h('circle', { cx: 12, cy: 10.5, r: 3.5, stroke: 'currentColor', strokeWidth: 1.7 }),
+  h('rect', { x: 3, y: 4.5, width: 18, height: 13.5, rx: 3.6, stroke: 'currentColor', strokeWidth: 1.7 }),
+  h('circle', { cx: 8.6744061, cy: 11.25, r: 3.1, stroke: 'currentColor', strokeWidth: 1.7 }),
   h('path', {
-    d: 'M2.6 8.2c-1 1.1-1.5 2.3-1.5 3.6 0 1.4.5 2.6 1.5 3.7M21.4 8.2c1 1.1 1.5 2.3 1.5 3.6 0 1.4-.5 2.6-1.5 3.7',
+    d: 'M14.263461 10.241024V8.0053902m1.926512 2.2356338V6.7534356m1.926511 3.4875884V7.5582636',
     stroke: 'currentColor',
-    strokeWidth: 1.5,
-    strokeLinecap: 'round',
-    opacity: 0.7,
-  }));
+    strokeWidth: 1.7,
+  }),
+  h('path', {
+    d: 'M14.378892 12.453298L18.338786 14.433245L14.378892 16.413192Z',
+    fill: 'currentColor',
+    stroke: 'none',
+  }),
+  );
 }
 
 export const MENU_ICONS: Record<string, string> = {

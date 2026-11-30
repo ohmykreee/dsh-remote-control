@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Remote control",
-    "description": "Open a 1280×800 smart-display console from a phone browser on your LAN: clock and weather, system notifications, DSH sessions and balance, media and volume, and system performance. Configure interfaces, HTTPS, theme, page order, and notification filters."
+    "description": "A small companion display for DSH: open the console from a phone or tablet browser on your LAN to see the clock, weather, notifications, sessions, balance, media, and system status, and answer questions, change tracks, or adjust the volume. No app to install."
   }
 }
