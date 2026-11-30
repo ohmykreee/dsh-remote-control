@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon.png" alt="dsh-remote-control" width="112" height="64">
+  <img src="icon.png" alt="dsh-remote-control" width="160" height="91">
 </p>
 
 <h1 align="center">dsh-remote-control</h1>
