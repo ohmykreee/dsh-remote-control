@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paletteFromPixels, toneFromPixels } from '../../src/svelte/lib/artwork-tone.ts';
+import { boxDownsample, paletteFromPixels, toneFromPixels } from '../../src/svelte/lib/artwork-tone.ts';
 
 function frame(rgba: [number, number, number, number], pixels = 64): Uint8ClampedArray {
   const data = new Uint8ClampedArray(pixels * 4);
@@ -63,6 +63,36 @@ describe('toneFromPixels', () => {
       expect(tone?.light).toBeGreaterThanOrEqual(0);
       expect(tone?.light).toBeLessThanOrEqual(0.82);
     }
+  });
+});
+
+describe('boxDownsample', () => {
+  it('area-averages opaque colors into the target cells', () => {
+    const source = 4;
+    const data = new Uint8ClampedArray(source * source * 4);
+    const set = (x: number, y: number, rgba: [number, number, number, number]) => {
+      data.set(rgba, (y * source + x) * 4);
+    };
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 2; x += 1) set(x, y, [255, 0, 0, 255]);
+      for (let x = 2; x < 4; x += 1) set(x, y, [0, 255, 0, 255]);
+    }
+    for (let y = 2; y < 4; y += 1) {
+      for (let x = 0; x < 2; x += 1) set(x, y, [0, 0, 255, 255]);
+      for (let x = 2; x < 4; x += 1) set(x, y, [255, 255, 255, 255]);
+    }
+    expect(Array.from(boxDownsample(data, source, 2))).toEqual([
+      255, 0, 0, 255,
+      0, 255, 0, 255,
+      0, 0, 255, 255,
+      255, 255, 255, 255,
+    ]);
+  });
+
+  it('weights alpha so transparent pixels do not darken the color', () => {
+    const data = new Uint8ClampedArray(2 * 2 * 4);
+    data.set([255, 0, 0, 255], 0);
+    expect(Array.from(boxDownsample(data, 2, 1))).toEqual([255, 0, 0, 64]);
   });
 });
 

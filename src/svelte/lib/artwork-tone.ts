@@ -11,20 +11,23 @@
  *   text keeps its contrast, while a bright cover barely changes.
  *
  * The wash follows Material You's extraction step instead of blurring the
- * sleeve. The 16x16 sample is bucketed into 24 hue bins and three chroma bands,
- * and each bucket is averaged; Material Color Utilities' `Score` ranks those
- * averages by local hue population and chroma, which yields a seed plus up to
- * three accents that are actually present in the artwork. Sleeves with fewer
- * distinct hues get the missing accents derived from the seed in HCT (same-hue
- * and +/-24 degree tonal steps), and a grayscale sleeve falls back to a neutral
- * tonal ramp. The four colors are placed at fixed gradient anchors rather than
- * at their sampled positions, so a sleeve's horizontal bands or shapes never
- * turn into streaks.
+ * sleeve. The sleeve is first rendered into a fixed 512px square, then reduced
+ * to 16x16 by our own area-average filter. That keeps the palette input away
+ * from each browser's tiny-image resampler, which differs noticeably (and was
+ * the source of a Chrome/Firefox colour shift). The resulting 16x16 sample is
+ * bucketed into 24 hue bins and three chroma bands, and each bucket is
+ * averaged; Material Color Utilities' `Score` ranks those averages by local hue
+ * population and chroma, which yields a seed plus up to three accents that are
+ * actually present in the artwork. Sleeves with fewer distinct hues get the
+ * missing accents derived from the seed in HCT (same-hue and +/-24 degree tonal
+ * steps), and a grayscale sleeve falls back to a neutral tonal ramp. The four
+ * colors are placed at fixed gradient anchors rather than at their sampled
+ * positions, so a sleeve's horizontal bands or shapes never turn into streaks.
  *
- * Everything runs once per track on 256 pixels: one hue/chroma histogram, one
- * `Score` pass over its averages, and no full-resolution blur or per-frame
- * work. Saturated colors read brighter than their WCAG luminance, so the
- * bright-end sample adds a small chroma term.
+ * Everything runs once per track on a 512px render: one 16x16 box filter, one
+ * hue/chroma histogram, one `Score` pass over its averages, and no
+ * full-resolution blur or per-frame work. Saturated colors read brighter than
+ * their WCAG luminance, so the bright-end sample adds a small chroma term.
  */
 
 import {
@@ -57,6 +60,8 @@ const DARK_MIN = 0.08;
 const DARK_MAX = 0.72;
 const LIGHT_MAX = 0.82;
 const SAMPLE_SIZE = 16;
+/** Fixed intermediate render; the box filter below owns the 16x16 reduction. */
+const SAMPLE_EDGE = 512;
 const PALETTE_SIZE = 4;
 /** Sentinel `Score` returns when no color passes its chroma/population filter. */
 const NO_COLOR = 0;
@@ -279,21 +284,80 @@ export function paletteFromPixels(data: ArrayLike<number>, size: number): string
 }
 
 /**
- * Sample a decoded image once: its tone and palette. Cross-origin art taints
- * the canvas, so callers fall back to the full image with a CSS blur.
+ * Area-average a square RGBA buffer down to `target` x `target`.
+ *
+ * This is deliberately our own filter instead of a second `drawImage`: Chrome
+ * and Firefox use different resamplers for a 16px destination, which changed
+ * the sampled palette. Averaging in premultiplied sRGB matches a normal image
+ * downscale and keeps transparent corners from bleeding dark pixels into the
+ * result.
+ */
+export function boxDownsample(
+  data: ArrayLike<number>,
+  source: number,
+  target: number,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(target * target * 4);
+  if (source <= 0 || target <= 0 || data.length < source * source * 4) return out;
+  const scale = source / target;
+  for (let ty = 0; ty < target; ty += 1) {
+    const top = ty * scale;
+    const bottom = (ty + 1) * scale;
+    for (let tx = 0; tx < target; tx += 1) {
+      const left = tx * scale;
+      const right = (tx + 1) * scale;
+      let weight = 0;
+      let alpha = 0;
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      for (let y = Math.floor(top); y < Math.ceil(bottom); y += 1) {
+        const wy = Math.min(y + 1, bottom) - Math.max(y, top);
+        if (wy <= 0) continue;
+        for (let x = Math.floor(left); x < Math.ceil(right); x += 1) {
+          const wx = Math.min(x + 1, right) - Math.max(x, left);
+          if (wx <= 0) continue;
+          const w = wx * wy;
+          const index = (y * source + x) * 4;
+          const a = (data[index + 3] ?? 255) / 255;
+          weight += w;
+          alpha += w * a;
+          red += w * a * data[index];
+          green += w * a * data[index + 1];
+          blue += w * a * data[index + 2];
+        }
+      }
+      const index = (ty * target + tx) * 4;
+      if (alpha > 0) {
+        out[index] = red / alpha;
+        out[index + 1] = green / alpha;
+        out[index + 2] = blue / alpha;
+      }
+      out[index + 3] = weight > 0 ? (alpha / weight) * 255 : 0;
+    }
+  }
+  return out;
+}
+
+/**
+ * Sample a decoded image once: its tone and palette. The sleeve is rendered at
+ * a fixed 512px square and then reduced by `boxDownsample`, so the browser's
+ * 16px resampler never decides the palette. Cross-origin art taints the canvas,
+ * so callers fall back to the full image with a CSS blur.
  */
 export function sampleArtwork(image: CanvasImageSource): ArtworkSample {
   try {
     const canvas = document.createElement('canvas');
-    canvas.width = SAMPLE_SIZE;
-    canvas.height = SAMPLE_SIZE;
+    canvas.width = SAMPLE_EDGE;
+    canvas.height = SAMPLE_EDGE;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return { tone: null, palette: null };
-    context.drawImage(image, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-    const pixels = context.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    context.drawImage(image, 0, 0, SAMPLE_EDGE, SAMPLE_EDGE);
+    const source = context.getImageData(0, 0, SAMPLE_EDGE, SAMPLE_EDGE);
+    const pixels = boxDownsample(source.data, SAMPLE_EDGE, SAMPLE_SIZE);
     return {
-      tone: toneFromPixels(pixels.data),
-      palette: paletteFromPixels(pixels.data, SAMPLE_SIZE),
+      tone: toneFromPixels(pixels),
+      palette: paletteFromPixels(pixels, SAMPLE_SIZE),
     };
   } catch {
     return { tone: null, palette: null };
