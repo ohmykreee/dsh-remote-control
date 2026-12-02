@@ -379,6 +379,9 @@
 
 .page-music {
   isolation: isolate;
+  /* The blurred sleeve is this page's surface; use the tone that keeps
+     secondary copy readable over artwork instead of the canvas token. */
+  --muted-foreground: var(--music-muted);
 }
 
 .offline {

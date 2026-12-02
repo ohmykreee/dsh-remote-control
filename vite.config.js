@@ -27,6 +27,9 @@ const groups = [
   { name: 'vendor-ui', test: /node_modules[\\/](bits-ui|runed|svelte-toolbelt|tabbable|@floating-ui|@internationalized|dequal|esm-env)[\\/]/, priority: 60 },
   { name: 'vendor-style', test: /node_modules[\\/](tailwind-variants|cn|clsx|tailwind-merge)[\\/]/, priority: 60 },
   { name: 'vendor-icons', test: /node_modules[\\/]@lucide[\\/]/, priority: 60 },
+  // Palette extraction is imported only by the music page. Keeping it in its
+  // own chunk means a library bump does not invalidate the shared vendor chunk.
+  { name: 'vendor-material', test: /node_modules[\\/]@material[\\/]/, priority: 60 },
   // Everything else a page or the shell imports. `marked` / `dompurify` and
   // `photoswipe` are excluded so they stay in the chunks that actually use them;
   // stylesheets are left out so each one travels with the chunk that imports it.
@@ -48,7 +51,9 @@ const groups = [
   // chunk together with PhotoSwipe's lightbox.
   {
     name: 'lib',
-    test: (id) => /[\\/]src[\\/]svelte[\\/]lib[\\/][^\\/]+\.ts$/.test(id) && !/image-zoom\.ts$/.test(id),
+    test: (id) => /[\\/]src[\\/]svelte[\\/]lib[\\/][^\\/]+\.ts$/.test(id)
+      && !/image-zoom\.ts$/.test(id)
+      && !/artwork-tone\.ts$/.test(id),
     priority: 45,
   },
 

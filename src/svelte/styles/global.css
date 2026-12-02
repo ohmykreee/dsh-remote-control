@@ -22,6 +22,10 @@
   --secondary-foreground: #e7edf7;
   --muted: #171d27;
   --muted-foreground: #8b96a9;
+  /* The music page paints artwork behind its copy instead of the canvas; the
+     page swaps in this stronger secondary tone so the eyebrow, artist and
+     timestamps stay readable on bright sleeves. */
+  --music-muted: color-mix(in srgb, var(--foreground) 76%, var(--muted-foreground));
   --accent: #1a2438;
   --accent-foreground: #eef2f8;
   --destructive: #f47d8e;
@@ -62,6 +66,7 @@ body[data-theme="light"] {
   --secondary-foreground: #1d2940;
   --muted: #eef2f8;
   --muted-foreground: #65728a;
+  --music-muted: color-mix(in srgb, var(--foreground) 55%, var(--muted-foreground));
   --accent: #e7ecf8;
   --accent-foreground: #18233a;
   --destructive: #c33d54;

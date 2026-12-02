@@ -188,14 +188,15 @@
 
   .track-title {
     margin: 7px 0 0;
-    display: -webkit-box;
-    overflow: hidden;
     color: var(--foreground);
     font-size: clamp(34px, 4.7vw, 52px);
     font-weight: 570;
-    line-height: 1.08;
+    line-height: 1.25;
     letter-spacing: -0.05em;
     overflow-wrap: anywhere;
+    /* Native two-line ellipsis; the taller line box leaves room for descenders. */
+    display: -webkit-box;
+    overflow: hidden;
     line-clamp: 2;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;

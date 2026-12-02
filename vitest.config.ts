@@ -13,5 +13,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/svelte/**/*.test.ts'],
+    // The package ships extensionless ESM imports, so Node cannot load it
+    // directly; let Vite resolve those imports for the unit tests too.
+    server: { deps: { inline: ['@material/material-color-utilities'] } },
   },
 });
