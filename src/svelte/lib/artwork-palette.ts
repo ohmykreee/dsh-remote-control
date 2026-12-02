@@ -13,16 +13,17 @@
  * each tile is averaged. The darkest and brightest anchors are picked first,
  * then three farther tiles are added by farthest-point distance in RGB, so a
  * sleeve's dominant hue and its strongest counterpoint both reach the canvas.
- * Every colour is normalised around its own luma (contrast 1.12, gain capped at
- * 138) and the base is their average darkened, which keeps the field colourful
- * without letting a white sleeve glare or a black one disappear.
+ * Every colour is normalised around its own luma towards a target derived from
+ * the sleeve's average brightness (contrast 1.12, gain capped at 0.93), and the
+ * base is the sleeve average, only slightly darkened. A bright sleeve therefore
+ * keeps a bright field instead of collapsing into a fixed dark teal; a dark one
+ * stays dark.
  *
- * The veil is derived from the five normalized colors that are actually shown,
- * not from another pass over the cover: the brightest color (with a small chroma
- * term) decides how much a dark theme dims, and the darkest color decides how far
- * a light theme lifts towards the light canvas. Cross-origin art taints the
- * canvas, so callers fall back to `FALLBACK_TONE` and the raw image with a CSS
- * blur.
+ * The veil is derived from the painted field, not from another pass over the
+ * cover: the base (with a small chroma term) decides how much a dark theme dims,
+ * and the darkest stamp decides how far a light theme lifts towards the light
+ * canvas. Cross-origin art taints the canvas, so callers fall back to
+ * `FALLBACK_TONE` and the raw image with a CSS blur.
  *
  * Everything runs once per track on a 512px render and 48x48 sample: one
  * `drawImage`, one `getImageData`, one box filter, one pixel walk, 36 tile
@@ -63,15 +64,20 @@ const PALETTE_SIZE = 5;
 // five-color set stays balanced even when most tiles share one hue.
 const DARK_ANCHOR = 0.14;
 const BRIGHT_ANCHOR = 0.8;
-// Keep stamps below this sRGB luma so a white sleeve cannot become a light
-// panel behind white copy; the same gain flattens a neon sleeve.
-const TARGET_BRIGHTNESS = 138;
+// Normalize stamps towards the sleeve's own average brightness instead of a
+// fixed target: a bright sleeve keeps a bright field, a dark one stays dark.
+// The range keeps a near-white cover from glaring and a dark cover from
+// collapsing into black.
+const TARGET_RATIO = 0.92;
+const TARGET_MIN = 96;
+const TARGET_MAX = 205;
 const CONTRAST = 1.12;
 const GAIN_CAP = 0.93;
 const CHANNEL_FLOOR = 7;
-// The field behind the stamps keeps 40% of the average stamp brightness; the
-// floor stops a black sleeve from collapsing into pure black.
-const BASE_SHADE = 0.6;
+// The field behind the stamps is the sleeve's average color, only slightly
+// darkened. This is what keeps a bright cover from showing a black base
+// between the moving stamps.
+const BASE_SHADE = 0.35;
 const BASE_MIN = 12;
 // Saturated colors look brighter than their WCAG luminance; this small term
 // keeps neon sleeves from turning into a glare while neutral art is unchanged.
@@ -106,38 +112,41 @@ function cssColor(rgb: Rgb): string {
   return `rgb(${Math.round(rgb[0])} ${Math.round(rgb[1])} ${Math.round(rgb[2])})`;
 }
 
-function normalizeColor(rgb: Rgb): Rgb {
+function normalizeColor(rgb: Rgb, target: number): Rgb {
   const value = brightness(rgb);
-  const gain = Math.min(GAIN_CAP, TARGET_BRIGHTNESS / Math.max(1, value));
+  const gain = Math.min(GAIN_CAP, target / Math.max(1, value));
   const channel = (input: number) =>
     clamp(CHANNEL_FLOOR + (value + CONTRAST * (input - value)) * gain, 0, 255);
   return [channel(rgb[0]), channel(rgb[1]), channel(rgb[2])];
 }
 
 /** Veil strength from the five colors that are actually painted. */
-function toneFromColors(colors: Rgb[]): ArtworkTone {
+function toneFromColors(colors: Rgb[], base: Rgb): ArtworkTone {
   let darkEnd = Infinity;
-  let brightEnd = 0;
   for (const color of colors) {
-    const red = color[0] / 255;
-    const green = color[1] / 255;
-    const blue = color[2] / 255;
     const value =
       0.2126 * linearChannel(color[0]) +
       0.7152 * linearChannel(color[1]) +
       0.0722 * linearChannel(color[2]);
     darkEnd = Math.min(darkEnd, value);
-    // Saturated colors read brighter than their WCAG luminance.
-    brightEnd = Math.max(
-      brightEnd,
-      value + (Math.max(red, green, blue) - Math.min(red, green, blue)) * CHROMA_WEIGHT,
-    );
   }
+  // The dark veil follows the field the stamps sit on, not the brightest
+  // highlight: a bright sleeve with a few white clouds should not dim the whole
+  // page as if it were a white panel. Saturated fields read brighter than their
+  // WCAG luminance, so the same small chroma term is added here.
+  const red = base[0] / 255;
+  const green = base[1] / 255;
+  const blue = base[2] / 255;
+  const field =
+    0.2126 * linearChannel(base[0]) +
+    0.7152 * linearChannel(base[1]) +
+    0.0722 * linearChannel(base[2]) +
+    (Math.max(red, green, blue) - Math.min(red, green, blue)) * CHROMA_WEIGHT;
   return {
     // `1 - x ** (1 / 2.4)` converts a linear-luminance factor back to an sRGB
     // overlay alpha; black compositing in sRGB is what the veil actually does.
     dark: clamp(
-      1 - (DARK_TARGET / Math.max(brightEnd, DARK_TARGET)) ** (1 / 2.4),
+      1 - (DARK_TARGET / Math.max(field, DARK_TARGET)) ** (1 / 2.4),
       DARK_MIN,
       DARK_MAX,
     ),
@@ -154,7 +163,7 @@ function toneFromColors(colors: Rgb[]): ArtworkTone {
  * large region. The bright/dark anchors come from the sorted luma list, then
  * farthest-point sampling adds the strongest remaining color contrast. The
  * chosen colors are normalized around their own luma and the field is their
- * average darkened; no spatial position is copied into the canvas.
+ * average, only slightly darkened; no spatial position is copied into the canvas.
  *
  * The veil is computed afterwards from those five normalized colors, so it
  * describes exactly the field the canvas paints rather than another statistic
@@ -212,13 +221,18 @@ export function paletteFromPixels(data: ArrayLike<number>, size: number): Artwor
     chosen.push(best);
   }
 
-  const colors = chosen.map(normalizeColor);
+  // The average of the sampled tiles is the sleeve's own field color. Using it
+  // for both the normalization target and the base keeps bright covers bright
+  // and dark covers dark; a fixed target made every bright sleeve collapse into
+  // a dark teal field.
   const average: Rgb = [0, 0, 0];
-  for (const color of colors) {
-    average[0] += color[0] / colors.length;
-    average[1] += color[1] / colors.length;
-    average[2] += color[2] / colors.length;
+  for (const tile of tiles) {
+    average[0] += tile[0] / tiles.length;
+    average[1] += tile[1] / tiles.length;
+    average[2] += tile[2] / tiles.length;
   }
+  const target = clamp(brightness(average) * TARGET_RATIO, TARGET_MIN, TARGET_MAX);
+  const colors = chosen.map((color) => normalizeColor(color, target));
   const base: Rgb = [
     Math.max(BASE_MIN, Math.round(average[0] * (1 - BASE_SHADE))),
     Math.max(BASE_MIN, Math.round(average[1] * (1 - BASE_SHADE))),
@@ -227,7 +241,7 @@ export function paletteFromPixels(data: ArrayLike<number>, size: number): Artwor
   return {
     colors: colors.map(cssColor),
     base: cssColor(base),
-    tone: toneFromColors(colors),
+    tone: toneFromColors(colors, base),
   };
 }
 

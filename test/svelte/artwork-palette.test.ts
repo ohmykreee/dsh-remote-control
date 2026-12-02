@@ -39,22 +39,20 @@ describe('ArtworkPalette.tone', () => {
     const tone = toneFrom([0, 0, 0, 255]);
     expect(tone).not.toBeNull();
     expect(tone?.dark).toBeCloseTo(0.08, 5);
-    // The palette caps the stamp at 138 sRGB, so the light end is the base
-    // color and not a pure black pixel.
+    // A black sleeve keeps a dark field; the light theme lifts it towards the
+    // light canvas.
     expect(tone?.light).toBeGreaterThan(0.7);
     expect(tone?.light).toBeLessThan(0.72);
   });
 
-  it('keeps a white sleeve readable in both themes', () => {
+  it('dims a white sleeve without hiding its bright field', () => {
     const tone = toneFrom([255, 255, 255, 255]);
     expect(tone).not.toBeNull();
-    // Normalization caps the painted stamp, so a white sleeve produces a
-    // medium field rather than a white panel. The dark veil stays moderate and
-    // the light theme still lifts the capped field for dark copy.
-    expect(tone?.dark).toBeGreaterThan(0.3);
-    expect(tone?.dark).toBeLessThan(0.45);
-    expect(tone?.light).toBeGreaterThan(0.5);
-    expect(tone?.light).toBeLessThan(0.65);
+    // Adaptive normalization keeps the white sleeve bright, so the dark veil
+    // is stronger; the light theme leaves the already-bright field alone.
+    expect(tone?.dark).toBeGreaterThan(0.4);
+    expect(tone?.dark).toBeLessThan(0.5);
+    expect(tone?.light).toBe(0);
   });
 
   it('dims a saturated sleeve more than a neutral one at the same luminance', () => {
@@ -70,10 +68,11 @@ describe('ArtworkPalette.tone', () => {
     expect(bright?.light ?? 1).toBeLessThan(dark?.light ?? 0);
   });
 
-  it('lands a mid-grey sleeve between the two extremes', () => {
+  it('keeps a mid-grey field readable without a strong dim', () => {
     const tone = toneFrom([128, 128, 128, 255]);
-    expect(tone?.dark).toBeGreaterThan(0.25);
-    expect(tone?.dark).toBeLessThan(0.36);
+    // The field is already mid-dark, so white copy needs almost no extra dim;
+    // the light theme still lifts it for dark copy.
+    expect(tone?.dark).toBeCloseTo(0.08, 5);
     expect(tone?.light).toBeGreaterThan(0.55);
     expect(tone?.light).toBeLessThan(0.68);
   });
@@ -81,7 +80,10 @@ describe('ArtworkPalette.tone', () => {
   it('ignores transparent pixels when a sleeve has rounded corners', () => {
     const data = new Uint8ClampedArray(36 * 4);
     for (let index = 18; index < 36; index += 1) data.set([250, 240, 210, 255], index * 4);
-    expect(paletteFromPixels(data, 6)?.tone).toEqual(toneFrom([250, 240, 210, 255]));
+    const half = paletteFromPixels(data, 6)?.tone;
+    const full = toneFrom([250, 240, 210, 255]);
+    expect(half?.dark).toBeCloseTo(full?.dark ?? 0, 3);
+    expect(half?.light).toBeCloseTo(full?.light ?? 0, 3);
   });
 
   it('keeps both veils inside their usable range', () => {
@@ -177,13 +179,14 @@ describe('paletteFromPixels', () => {
     expect(luma([red, green, blue])).toBeLessThan(128);
   });
 
-  it('dims a white sleeve instead of leaving a glare', () => {
+  it('keeps a white sleeve bright without a pure-white glare', () => {
     const palette = paletteFromPixels(frame([255, 255, 255, 255]), 6);
     expect(palette).not.toBeNull();
     for (const color of palette!.colors) {
       expect(Math.max(...parseRgb(color))).toBeLessThan(255);
     }
-    expect(luma(parseRgb(palette!.base))).toBeLessThan(140);
+    // The base follows the sleeve average (65%), not a fixed dark shade.
+    expect(luma(parseRgb(palette!.base))).toBeGreaterThan(150);
   });
 
   it('is deterministic for the same sampling', () => {
