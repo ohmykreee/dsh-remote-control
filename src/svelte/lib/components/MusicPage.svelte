@@ -4,12 +4,13 @@
   import { t } from '../i18n.svelte';
   import { isPlaying } from '../media';
   import { motion } from '../reduced-motion.svelte';
-  import { sampleArtwork, FALLBACK_TONE, type ArtworkTone } from '../artwork-tone';
-  import { backdropIn, backdropOut } from '../backdrop';
+  import { sampleArtwork, FALLBACK_TONE, type ArtworkTone } from '../artwork-palette';
   import { Badge } from '$lib/components/ui/badge/index.js';
+  import { fade } from 'svelte/transition';
   import Radio from '@lucide/svelte/icons/radio';
   import MusicControls from './MusicControls.svelte';
   import MusicCover from './MusicCover.svelte';
+  import MusicFluid from './MusicFluid.svelte';
 
   const payload = $derived(app.media);
   const media = $derived(payload?.media?.media ?? null);
@@ -18,14 +19,15 @@
   const thumbnail = $derived(media?.thumbnail || media?.thumbnailUrl || '');
   const source = $derived(media ? String(media.appName || '').trim() || sourceLabel(media.appId) : t('mediaFallback'));
 
-  // Decode the next artwork before showing it: the cover and the palette wash
-  // both swap only once the new picture is ready, so a track change never blanks
-  // them and the old picture stays until then. The probe keeps the cover's
-  // referrer policy, so its image cache entry is reused.
+  // Decode the next artwork before showing it: the cover and the fluid field
+  // both swap only once the new picture is ready, so a track change never
+  // blanks them and the old picture stays until then. The probe keeps the
+  // cover's referrer policy, so its image cache entry is reused.
   let coverSrc = $state('');
   let failedSrc = $state('');
   let backdropSrc = $state('');
   let coverPalette = $state<string[]>([]);
+  let coverBase = $state('');
   let coverKey = $state(0);
   let sampled = $state(false);
   let coverTone = $state<ArtworkTone>({ ...FALLBACK_TONE });
@@ -35,6 +37,8 @@
       coverSrc = '';
       backdropSrc = '';
       coverPalette = [];
+      coverBase = '';
+      coverTone = { ...FALLBACK_TONE };
       sampled = false;
       return;
     }
@@ -45,14 +49,15 @@
     let live = true;
     probe.onload = () => {
       if (!live) return;
-      // Sample the sleeve before publishing the swap. The palette wash and its
-      // veil are ready on the first frame, so the new track never flashes the
-      // fallback tone or the full-resolution artwork.
-      const sample = sampleArtwork(probe);
-      coverTone = sample.tone ?? FALLBACK_TONE;
-      sampled = Boolean(sample.palette);
-      coverPalette = sample.palette ?? [];
-      backdropSrc = sample.palette ? '' : src;
+      // Sample the sleeve before publishing the swap. The fluid palette is
+      // ready on the first frame, so the new track never flashes the fallback
+      // art or the full-resolution artwork.
+      const palette = sampleArtwork(probe);
+      sampled = Boolean(palette);
+      coverPalette = palette?.colors ?? [];
+      coverBase = palette?.base ?? '';
+      coverTone = palette?.tone ?? FALLBACK_TONE;
+      backdropSrc = palette ? '' : src;
       coverKey += 1;
       coverSrc = src;
     };
@@ -62,6 +67,8 @@
       coverSrc = '';
       backdropSrc = '';
       coverPalette = [];
+      coverBase = '';
+      coverTone = { ...FALLBACK_TONE };
       sampled = false;
     };
     probe.src = src;
@@ -75,51 +82,41 @@
     };
   });
 
-  // Fixed anchors keep the sampled colors from copying the sleeve's shapes.
-  // The palette is [seed, accent, accent, accent] from the extractor.
-  const wash = $derived.by(() => {
-    const [seed, accentA, accentB, accentC] = coverPalette;
-    if (!seed) return '';
-    return `radial-gradient(75% 85% at 20% 26%, ${accentA}, transparent 72%),
-      radial-gradient(72% 82% at 82% 24%, ${accentB}, transparent 72%),
-      radial-gradient(85% 85% at 32% 84%, ${accentC}, transparent 74%),
-      radial-gradient(80% 82% at 78% 86%, ${seed}, transparent 74%),
-      linear-gradient(140deg, ${seed}, ${accentC})`;
-  });
   const hasBackdrop = $derived(sampled || Boolean(backdropSrc));
+  // The canvas stops on pause and when the OS asks for reduced motion; it also
+  // pauses itself while the page is outside the pager viewport or the tab is
+  // hidden.
+  const moving = $derived(playing && !motion.reduced);
 
   // Duration 0 is the reduced-motion path: Svelte drops the old layer at once.
-  const fade = $derived({ duration: motion.reduced ? 0 : 700 });
+  const fadeParams = $derived({ duration: motion.reduced ? 0 : 700 });
 </script>
 
 <div class="music-layout">
   <div class="music-ambient" aria-hidden="true">
-    <div class="music-spin" class:is-playing={playing && hasBackdrop} class:is-raw={!sampled}>
-      {#if hasBackdrop}
-        {#key coverKey}
-          <div
-            class="music-backdrop-layer"
-            class:is-raw={!sampled}
-            style="--music-veil-dark: {coverTone.dark}; --music-veil-light: {coverTone.light}"
-            in:backdropIn={fade}
-            out:backdropOut={fade}
-          >
-            {#if sampled}
-              <div class="music-backdrop music-wash" style:background={wash}></div>
-            {:else}
-              <img
-                class="music-backdrop"
-                src={backdropSrc}
-                alt=""
-                draggable="false"
-                referrerpolicy="no-referrer"
-              />
-            {/if}
-            <div class="music-veil"></div>
-          </div>
-        {/key}
-      {/if}
-    </div>
+    {#if hasBackdrop}
+      {#key coverKey}
+        <div
+          class="music-backdrop-layer"
+          class:is-raw={!sampled}
+          style="--music-base: {coverBase || '#383838'}; --music-veil-dark: {coverTone.dark}; --music-veil-light: {coverTone.light}"
+          transition:fade={fadeParams}
+        >
+          {#if sampled}
+            <MusicFluid colors={coverPalette} base={coverBase} {moving} />
+          {:else}
+            <img
+              class="music-backdrop"
+              src={backdropSrc}
+              alt=""
+              draggable="false"
+              referrerpolicy="no-referrer"
+            />
+          {/if}
+          <div class="music-scrim"></div>
+        </div>
+      {/key}
+    {/if}
   </div>
 
   <div class="music-visual">
@@ -156,47 +153,14 @@
     pointer-events: none;
   }
 
-  /* A square of 1.5x the largest viewport side is the cheapest box that still
-     covers the page at every rotation: its half-side (0.75vmax) is above the
-     page half-diagonal (at most 0.707vmax). Only this transform animates; the
-     wash/raw image inside stays put. */
-  .music-spin {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 150vmax;
-    height: 150vmax;
-    margin-top: -75vmax;
-    margin-left: -75vmax;
-    transform-origin: 50% 50%;
-    animation: music-spin 240s linear infinite;
-    animation-play-state: paused;
-    will-change: transform;
-  }
-
-  .music-spin.is-playing {
-    animation-play-state: running;
-  }
-
-  /* A raw cross-origin fallback still needs room for the CSS blur edge. */
-  .music-spin.is-raw {
-    width: 200vmax;
-    height: 200vmax;
-    margin-top: -100vmax;
-    margin-left: -100vmax;
-  }
-
-  @keyframes music-spin {
-    to {
-      transform: rotate(1turn);
-    }
-  }
-
-  /* One layer per cover, crossfaded by lib/backdrop.ts. */
+  /* One layer per cover, crossfaded by Svelte's built-in fade on the keyed
+     block. The base is painted here so the first canvas frame and a raw
+     fallback share one background. */
   .music-backdrop-layer {
     position: absolute;
     inset: 0;
     overflow: hidden;
+    background: var(--music-base, transparent);
   }
 
   .music-backdrop {
@@ -213,19 +177,26 @@
     user-select: none;
   }
 
+  /* Cross-origin art cannot be sampled, so the sleeve itself carries the
+     colour. The scale keeps the CSS blur's transparent rim outside the layer. */
   .music-backdrop-layer.is-raw .music-backdrop {
-    filter: blur(96px) saturate(1.15) brightness(0.96);
+    filter: blur(64px) saturate(1.15) brightness(0.96);
+    transform: scale(1.25);
   }
 
-  /* Uniform veil; the tone derived from the sleeve keeps the copy readable
-     without painting a separate dark block behind the text column. */
-  .music-veil {
+  /* The veil is derived from the five extracted colors, not from another pass
+     over the cover. Dark themes dim by the dark alpha; light themes lift
+     towards the page canvas by the light alpha. It lives inside the keyed
+     layer, so it crossfades with the artwork instead of snapping ahead of it. */
+  .music-scrim {
     position: absolute;
     inset: 0;
+    z-index: 1;
+    pointer-events: none;
     background: rgb(0 0 0 / var(--music-veil-dark, 0.6));
   }
 
-  :global(body[data-theme='light']) .music-veil {
+  :global(body[data-theme='light']) .music-scrim {
     background: color-mix(
       in srgb,
       var(--background) calc(var(--music-veil-light, 0.7) * 100%),
@@ -243,13 +214,6 @@
     width: 100%;
     height: 100%;
     padding: clamp(16px, 3vw, 34px) clamp(16px, 3.5vw, 42px);
-  }
-
-
-  @media (prefers-reduced-motion: reduce) {
-    .music-spin {
-      animation: none;
-    }
   }
 
   .music-visual {
