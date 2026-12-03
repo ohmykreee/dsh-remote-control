@@ -116,15 +116,13 @@ function clientsGroup(api: PanelApi): React.ReactElement {
         h('div', { className: 'drc-client-main' },
           h('span', { className: 'drc-client-name' },
             h('strong', null, client.label || t('unknownDevice')),
-            client.userAgent
-              ? h('span', {
-                className: 'drc-client-tip',
-                title: client.userAgent,
-                role: 'img',
-                'aria-label': client.userAgent,
-                tabIndex: 0,
-              }, h(AlertIcon))
-              : null,
+            h('span', {
+              className: 'drc-client-tip',
+              title: client.userAgent?.trim() || t('deviceInfoMissing'),
+              role: 'img',
+              'aria-label': client.userAgent?.trim() || t('deviceInfoMissing'),
+              tabIndex: 0,
+            }, h(AlertIcon)),
           ),
           h('small', null, `${client.ip} · ${formatDuration(Date.now() - client.connectedAt, t)}`),
         ),
