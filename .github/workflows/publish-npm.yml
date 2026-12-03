@@ -94,9 +94,9 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          # Exact version, matching local development and checks.yml. Its
-          # bundled npm is 11.x, new enough for trusted publishing.
-          node-version: 26.7.0
+          # Exact version, matching local development and checks.yml: latest
+          # 26 LTS. Its bundled npm is 11.x, new enough for trusted publishing.
+          node-version: 26.14.0
           # Reuse the pnpm store across runs; the key follows pnpm-lock.yaml.
           cache: pnpm
 

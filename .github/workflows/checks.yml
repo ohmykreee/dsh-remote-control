@@ -35,8 +35,8 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          # Exact version, matching local development.
-          node-version: 26.7.0
+          # Exact version: latest 26 LTS, matching local development.
+          node-version: 26.14.0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
