@@ -52,7 +52,7 @@ DSH Desktop / dsh web
 
 Host 与侧边栏通过 DSH `webServer` 的环回路由通信；手机端走插件自己监听的 LAN 端口。两条链路互不复用。
 
-目标平台：Windows 完整、Linux 完整、macOS 仅初步测试（macOS 26）；手机端为现代浏览器。Node `>= 24.22.3`（CI 固定 `26.14.0`，pnpm `12.8.1`，Rust `1.99.1`）。
+目标平台：Windows 完整、Linux 完整、macOS 仅初步测试（macOS 26）；手机端为现代浏览器。Node 24 LTS `>= 24.22.3` 或 26 LTS `>= 26.13.1`（`engines.node` 写作 `^24.22.3 || >=26.13.1`；CI 固定 `26.14.0`，pnpm `12.8.1`，Rust `1.99.1`）。
 
 ## 常用命令
 

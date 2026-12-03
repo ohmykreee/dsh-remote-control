@@ -117,7 +117,7 @@ pnpm shot -- --timer countdown --out .mock-web/countdown.png
 
 `.github/workflows/checks.yml`：单个 Ubuntu job，分支推送、手动触发、以及被 `publish-npm.yml` 通过 `workflow_call` 复用时都跑同一套检查。
 
-- 固定 Node `26.7.0`、pnpm `12.8.1`、Rust `1.99.1`（含 rustfmt）；
+- 固定 Node `26.14.0`、pnpm `12.8.1`、Rust `1.99.1`（含 rustfmt）；
 - 缓存 cargo registry（key 为 `src/rust/Cargo.lock` 哈希）；
 - 步骤顺序：`pnpm ci` → `pnpm check` → `pnpm build` → `cargo fmt --all -- --check` → `cargo check --all-targets` → `node scripts/build-rust.mjs` → `pnpm test` → `pnpm test:unit` → `cargo test --all-targets`；
 - `push` 只监听分支（`branches: ['**']`），标签由发布流程负责，避免同一个标签把门禁跑两遍；

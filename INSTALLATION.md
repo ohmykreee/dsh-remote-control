@@ -17,7 +17,7 @@
 |---|---|
 | DSH | 支持第三方 bundle 的 DSH Desktop 或 `dsh web` profile |
 | 网络 | 安装时需要访问 npm registry；源码安装还需要 github.com，构建探针还需要 crates.io 与 `static.rust-lang.org` |
-| Node.js | `>= 24.22.3`，仅源码安装和构建探针需要 |
+| Node.js | 24 LTS `>= 24.22.3` 或 26 LTS `>= 26.13.1`，仅源码安装和构建探针需要 |
 | pnpm | 10 或更新，仅源码安装和构建探针需要 |
 | git | 较新版本，仅源码安装和构建探针需要 |
 | Rust | `1.89+` 与对应平台的 C 工具链，仅构建探针需要 |
