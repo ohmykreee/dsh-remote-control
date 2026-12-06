@@ -135,6 +135,10 @@ pnpm shot -- --timer countdown --out .mock-web/countdown.png
 - 首次发布（一次性引导）：trusted publisher 只能为已存在的包配置，先用维护者账号交互式发布一个占位版本建立包记录（`0.0.0-bootstrap`，`--tag bootstrap`），再到 npm 设置页配置 trusted publisher（owner `ohmykreee`、repo `dsh-remote-control`、workflow `publish-npm.yml`、environment `npm`）。配置后 48 小时内必须完成首次发布。之后的版本只走标签发布，不要在本机手工发布正式版本。工作流头注释有更完整的 npm 政策说明。
 - 包内容：编译产物（`index.js` / `client.js` / `lib/` / `web/`）+ 源码（`src/**`、构建脚本、配置、README / INSTALLATION / AGENTS / docs）；`test/`、`.github/`、`native/bin/`、`src/rust/target/` 不进包。
 
+## 版本升级
+
+`pnpm bump` 交互式输入新版本号（可带或不带 `v` 前缀）：同步 `package.json`、`src/dsh/lib/shared/util.ts` 的 `VERSION`、`src/rust/Cargo.toml` 与 `src/rust/Cargo.lock`，并替换两份 README、`INSTALLATION.md` 和 `docs/dev/` 下的旧版本号。`pnpm bump -- --check` 只检查版本定义与文档引用；`--dry-run` 只预览，不写文件。
+
 ## 提交前
 
 ```powershell

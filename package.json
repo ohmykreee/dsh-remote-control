@@ -40,6 +40,7 @@
     "build:dsh": "node scripts/build-dsh.mjs",
     "build:web": "node scripts/build-web.mjs",
     "build:rust": "node scripts/build-rust.mjs",
+    "bump": "node scripts/bump-version.mjs",
     "preview": "vite preview",
     "shot": "node scripts/browser-shot.mjs",
     "check": "tsc -p tsconfig.dsh.json --noEmit && tsc -p tsconfig.dsh-client.json --noEmit && tsc -p tsconfig.unit.json --noEmit && svelte-check --tsconfig ./tsconfig.json",
