@@ -477,7 +477,7 @@ function printSuccess(state, nextVersion, changed) {
   git diff
   git add -A
   git commit -m "Chore: bump version to ${nextVersion}"
-  git tag v${nextVersion}    # pushing the tag runs the npm release workflow`);
+  git tag v${nextVersion}    # tag push drafts the release; publishing it pushes npm`);
 }
 
 function ask(question) {

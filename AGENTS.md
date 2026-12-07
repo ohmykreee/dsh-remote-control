@@ -8,7 +8,7 @@
 
 1. 这是 **DSH bundle 插件**，不是普通 npm 包。仓库只提交源码；`index.js`、`client.js`、`lib/`、`web/`、`native/bin/` 必须在本机构建。
 2. 上述路径以及 `.build/`、`.mock-web/`、`.probe-tmp/` 都是生成物：不要手改，也不要提交。
-3. npm 包只由 `.github/workflows/publish-npm.yml` 在推版本标签时发布。不要在本机手工 `npm publish`；不要在清单里加 `preinstall` / `install` / `postinstall` / `prepare`；不要在文档里引导 `github:` 或仓库 URL 直接安装。
+3. npm 包只由 `.github/workflows/publish-npm.yml` 发布：推版本标签由 `draft-release.yml` 建 draft release，发布该 release 才推 npm。不要给 `publish-npm.yml` 改名（npm trusted publisher 按文件名注册），也不要给它加手动触发；不要在本机手工 `npm publish`；不要在清单里加 `preinstall` / `install` / `postinstall` / `prepare`；不要在文档里引导 `github:` 或仓库 URL 直接安装。
 4. Rust 探针是唯一的 OS 探测层。Node 侧不要引入 PowerShell / C# / playerctl / osascript 回退；探针缺失必须是显式的「不可用」状态。唯一例外：`performance` 在探针缺失时用 `os.cpus()` / `os.totalmem()` 兜底 CPU / 内存。
 5. 用户可见文案必须进 i18n 字典；不写死中文。改文案时同步侧边栏、Host、手机端三份运行时字典，并重新构建对应产物。
 6. 媒体客户端专属逻辑（CDP、红心、私有控制、页面身份、封面）只能放在 `src/rust/src/media/vendor/<client>.rs` 和 `vendor/mod.rs` 的分派里；平台层、`media/mod.rs` 与 Node 侧不得出现 `App::Xxx` 特例。

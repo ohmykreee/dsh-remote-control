@@ -1,23 +1,33 @@
-# npm release for @ohmykreee/dsh-remote-control.
+# Stage two of the release: publish the approved tag to npm.
 #
-# Trigger: push a version tag (for example `git tag vX.Y.Z && git push origin
-# vX.Y.Z`). A manual run only rehearses the release unless the dry-run toggle is
-# cleared, so a mis-click cannot publish.
+# The only trigger is `release: published`, so a version can only reach the
+# registry after a human publishes the draft that draft-release.yml staged.
+# There is deliberately no manual trigger: workflow_dispatch would let any
+# maintainer with Actions write access push the tag currently on the default
+# branch to npm without going through the release gate.
 #
-# The gate is checks.yml itself, reused through `workflow_call`: the release
-# reuses the exact job that branch pushes run, so a tag can never skip the
-# TypeScript, Svelte or Rust checks.
+# The event is raised by publishing the draft (or by creating a release
+# non-draft in one shot; `created` never fires for drafts). The run checks out
+# that exact tag -- frozen when the repository enforces immutable releases -- and
+# re-runs the gate, because this is a separate run from the tag push: the gate is
+# not a structural precondition here, so it is repeated and not inherited.
 #
-# Only the Host half (src/dsh -> index.js + lib/) and the phone console
-# (src/svelte -> web/) are rebuilt here. The Rust probe is a per-platform
-# binary: it stays out of the tarball, and consumers who need media, volume,
-# notifications, GPU/thermal or system location build it from the published
-# sources themselves (INSTALLATION.md).
+# Keep the file name: the npm trusted publisher is registered against
+# `publish-npm.yml`, so renaming the file breaks publishing until npm is
+# reconfigured.
+#
+# The release carries no assets. The published bytes are the build of the frozen
+# tag, and npm's provenance bundle records that same tag and commit, so the
+# registry artifact, the release and the source commit are the same thing.
+#
+# The Rust probe is a per-platform binary: it stays out of the tarball, and
+# consumers who need media, volume, notifications, GPU/thermal or system
+# location build it from the published sources themselves (INSTALLATION.md).
 #
 # Authentication is npm Trusted Publishing (OIDC), not a token: this workflow
 # stores no credential and reads no secret. The `id-token: write` permission
-# lets npm exchange the job's short-lived GitHub identity for a one-time
-# publish credential, and the attestation that comes with it is what customers
+# lets npm exchange the job's short-lived GitHub identity for a one-time publish
+# credential, and the provenance bundle that comes with it is what customers
 # verify on npmjs.com.
 #
 # One-time setup on npmjs.com -> the package -> Settings -> Trusted publishing:
@@ -29,8 +39,8 @@
 #
 # npm only accepts a trusted publisher for a package that already exists, so the
 # very first release has to create the package record once; docs/dev/build-test.md
-# documents that bootstrap. A fresh configuration must also complete its first successful
-# publish within 48 hours, so add it when a release is ready.
+# documents that bootstrap. A fresh configuration must also complete its first
+# successful publish within 48 hours, so add it when a release is ready.
 #
 # Other npm policy this job follows:
 #   - the package is scoped, so it publishes with `access: public` from
@@ -44,15 +54,8 @@
 name: Publish npm
 
 on:
-  push:
-    tags:
-      - 'v[0-9]*'
-  workflow_dispatch:
-    inputs:
-      dry-run:
-        description: Build and verify the tarball without uploading it
-        type: boolean
-        default: true
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -64,14 +67,15 @@ concurrency:
 jobs:
   checks:
     name: checks
-    # Same reusable gate as a branch push. Nothing publishes unless it passes.
+    # Same reusable gate as a branch push and as the tag push that staged this
+    # release, so publishing cannot ship a commit the checks never saw.
     uses: ./.github/workflows/checks.yml
 
   publish:
-    name: publish ${{ github.ref_name }}
+    name: publish ${{ github.event.release.tag_name }} to npm
     needs: checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     # The trusted publisher is registered against this environment name, and
     # protection rules on the environment (required reviewers, deployment tags)
     # also gate the release.
@@ -83,8 +87,12 @@ jobs:
       # The OIDC identity npm exchanges for a short-lived publish credential.
       id-token: write
     steps:
-      - name: Checkout repo
+      # The tag is frozen by now: checking it out is what ties the published
+      # tarball, the repository state and the provenance bundle together.
+      - name: Checkout the tagged source
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -94,15 +102,13 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          # Exact version, matching local development and checks.yml: latest
-          # 26 LTS. Its bundled npm is 11.x, new enough for trusted publishing.
+          # Exact version, matching local development and checks.yml.
           node-version: 26.14.0
-          # Reuse the pnpm store across runs; the key follows pnpm-lock.yaml.
           cache: pnpm
 
       # Fail before the build when the environment cannot mint an OIDC token or
       # ships an npm too old for trusted publishing: both are configuration
-      # problems that would otherwise surface at the very end of the release.
+      # problems, not package problems.
       - name: Check the npm client and OIDC
         run: |
           node --version
@@ -117,9 +123,6 @@ jobs:
             exit 1
           fi
 
-      # No install scripts run here or for consumers: the package deliberately
-      # declares none, because pnpm blocks dependency build scripts and DSH
-      # reports that as a failed install that has to be approved and retried.
       - name: Install dependencies
         run: pnpm ci
 
@@ -128,39 +131,54 @@ jobs:
           pnpm build:dsh
           pnpm build:web
 
-      # Fails on a missing artifact, a private manifest, a declared install
-      # script, a cordis.patch.yml / package name mismatch, a version drift
-      # between package.json, the Host constant and the Rust crate, a tag that
-      # does not match the version, and a tarball that omits or leaks files.
+      # The release is the approval, not the verification: the gate and the
+      # draft still say nothing about the registry payload, so the publish run
+      # repeats every manifest, version and tarball check.
       - name: Verify the package
-        shell: bash
-        run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            node scripts/check-npm-package.mjs --tag "${GITHUB_REF_NAME}"
-          else
-            node scripts/check-npm-package.mjs
-          fi
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: node scripts/check-npm-package.mjs --tag "$TAG"
 
       - name: Resolve the dist-tag
         id: release
+        env:
+          NAME: '@ohmykreee/dsh-remote-control'
         run: |
+          set -euo pipefail
           version=$(node -p "require('./package.json').version")
           case "$version" in
             # Prereleases never take over `latest` from a released build.
             *-*) tag=next ;;
             *) tag=latest ;;
           esac
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version $version -> dist-tag $tag"
 
-      - name: Publish to npm
-        env:
-          # Manual runs default to a rehearsal; only a tag push always uploads.
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
-        run: |
-          args=(--provenance --access public --tag "${{ steps.release.outputs.tag }}")
-          if [ "${DRY_RUN}" = "true" ]; then
-            echo "Dry run: the tarball and the provenance rules are checked without uploading."
-            args+=(--dry-run)
+          # A retried run after a partial failure is not an error: the version is
+          # already on the registry, so there is nothing left to upload.
+          if npm view "${NAME}@${version}" version >/dev/null 2>&1; then
+            echo "::notice::${NAME}@${version} is already on the registry; this run publishes nothing."
+            echo "published=true" >> "$GITHUB_OUTPUT"
           fi
-          npm publish "${args[@]}"
+
+      - name: Publish to npm
+        if: steps.release.outputs.published != 'true'
+        run: npm publish --provenance --access public --tag "${{ steps.release.outputs.dist_tag }}"
+
+      - name: Summarize the release
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          SKIPPED: ${{ steps.release.outputs.published }}
+        run: |
+          {
+            echo "### @ohmykreee/dsh-remote-control@$VERSION"
+            echo ""
+            if [ "$SKIPPED" = "true" ]; then
+              echo "Already on the registry; this run published nothing."
+            else
+              echo "Built from the frozen tag and published:"
+            fi
+            echo "- npm: https://www.npmjs.com/package/@ohmykreee/dsh-remote-control/v/$VERSION"
+            echo "- release: ${{ github.event.release.html_url }}"
+          } >> "$GITHUB_STEP_SUMMARY"

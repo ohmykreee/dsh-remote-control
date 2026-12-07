@@ -115,7 +115,7 @@ pnpm shot -- --timer countdown --out .mock-web/countdown.png
 
 ## CI
 
-`.github/workflows/checks.yml`：单个 Ubuntu job，分支推送、手动触发、以及被 `publish-npm.yml` 通过 `workflow_call` 复用时都跑同一套检查。
+`.github/workflows/checks.yml`：单个 Ubuntu job，分支推送、手动触发、以及被 `draft-release.yml` 与 `publish-npm.yml` 通过 `workflow_call` 复用时都跑同一套检查。
 
 - 固定 Node `26.14.0`、pnpm `12.8.1`、Rust `1.99.1`（含 rustfmt）；
 - 缓存 cargo registry（key 为 `src/rust/Cargo.lock` 哈希）；
@@ -125,14 +125,19 @@ pnpm shot -- --timer countdown --out .mock-web/countdown.png
 
 ## 发布
 
-`.github/workflows/publish-npm.yml` 把包发到 `@ohmykreee/dsh-remote-control`。
+发布分两个工作流、人在中间：`.github/workflows/draft-release.yml` 在推标签时建 draft release，`.github/workflows/publish-npm.yml` 在发布该 release 时把包发到 `@ohmykreee/dsh-remote-control`。trusted publisher 按工作流文件名注册，所以 `publish-npm.yml` 不能改名。
 
-- 触发：推 `v[0-9]*` 标签；`workflow_dispatch` 手动运行默认 dry run（`inputs.dry-run`），取消勾选才真正上传。
-- 门禁：`jobs.checks` 是 `uses: ./.github/workflows/checks.yml`，检查不过不发布。
+- 触发：推 `v[0-9]*` 标签 → `draft-release.yml` 跑 `checks.yml` 门禁、构建、校验，全过了才建一个不带任何附件的 draft release，这一步不碰 npm；在 GitHub 上发布该 release（`release: published`）→ `publish-npm.yml` 重跑门禁、检出被冻结的标签、重新构建、重新校验、推 npm。
+- 没有手动触发：`publish-npm.yml` 只认 `release: published`。加 `workflow_dispatch` 等于让任何有 Actions 写权限的人绕过 release，直接把某个 ref 上的标签推到 npm。
+- release 不带附件，也不生成附件 attestation：包在发布阶段由被冻结的标签重新构建，npm provenance 记录同一条标签与提交。
+- draft 正文是模板，不是自动生成的 notes：DSH 插件 banner（`src` 与 `alt` 里的 DSH 版本都取自 `package.json` 固定的 `@deepseek-ai/dsh-api-session-controller`，badge 里的 `-` 按 shields.io 规则转义成 `--`，与两份 README 的 banner 逐字一致；读不到 DSH 版本时先回退到 README banner 里的版本，再读不到就写成 `unknown` 并告警，不会让发布失败）、一行待填的更新日志 `<Edit your changelog here>`、以及 `**Full Changelog**: <server>/<repo>/compare/<上一个已发布 release 的标签>...<本标签>`；没有上一个 release 时省略这一行。
+- 不可变 release：在仓库设置里开启（Settings → General → Releases → 强制执行不可变 release；组织级同理），发布后标签冻结、release 由 GitHub 签名。未开启时 draft 阶段会给出警告。
+- 门禁：`jobs.checks` 是 `uses: ./.github/workflows/checks.yml`，标签推送和发布 release 是两次独立运行，各自都会完整跑一遍，不跨运行复用结果。发布阶段随后重新构建并再跑一次包校验，因为「release 已发布」不等于「registry 收到的内容没问题」。
 - 构建：只跑 `pnpm build:dsh` 与 `pnpm build:web`；探针是平台相关的本机构建产物，不进 npm 包。
 - 校验：`node scripts/check-npm-package.mjs --tag <tag>` 验证产物、清单策略、版本 / 标签一致、版本三处同步（`package.json` / `src/dsh/lib/shared/util.ts` 的 `VERSION` / `src/rust/Cargo.toml`）和 tarball 内容；上限 25 MiB / 5000 条目，禁止 `test/`、`.github/`、`native/`、`src/rust/target/` 等路径。
-- 发布：`npm publish --provenance --access public --tag latest|next`（预发布版本走 `next`）。认证用 npm Trusted Publishing（OIDC），工作流里没有 token / secret：job 带 `id-token: write` 并在 `npm` environment 下运行。
-- 首次发布（一次性引导）：trusted publisher 只能为已存在的包配置，先用维护者账号交互式发布一个占位版本建立包记录（`0.0.0-bootstrap`，`--tag bootstrap`），再到 npm 设置页配置 trusted publisher（owner `ohmykreee`、repo `dsh-remote-control`、workflow `publish-npm.yml`、environment `npm`）。配置后 48 小时内必须完成首次发布。之后的版本只走标签发布，不要在本机手工发布正式版本。工作流头注释有更完整的 npm 政策说明。
+- 发布：`npm publish --provenance --access public --tag latest|next`（预发布版本走 `next`）。认证用 npm Trusted Publishing（OIDC），工作流里没有 token / secret：job 带 `id-token: write` 并在 `npm` environment 下运行。同版本已在 registry 上时跳过，重跑安全。
+- 重跑：发布阶段失败时在原 `release` 运行页「Re-run all jobs」，事件载荷不变、标签不变；标签阶段重跑会替换同名 draft，若该标签的 release 已发布则直接报错。
+- 首次发布（一次性引导）：trusted publisher 只能为已存在的包配置，先用维护者账号交互式发布一个占位版本建立包记录（`0.0.0-bootstrap`，`--tag bootstrap`），再到 npm 设置页配置 trusted publisher（owner `ohmykreee`、repo `dsh-remote-control`、workflow `publish-npm.yml`、environment `npm`）。配置后 48 小时内必须完成首次发布。之后的版本只走「推标签 → 发布 release」，不要在本机手工发布正式版本。工作流头注释有更完整的 npm 政策说明。
 - 包内容：编译产物（`index.js` / `client.js` / `lib/` / `web/`）+ 源码（`src/**`、构建脚本、配置、README / INSTALLATION / AGENTS / docs）；`test/`、`.github/`、`native/bin/`、`src/rust/target/` 不进包。
 
 ## 版本升级

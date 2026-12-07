@@ -1,0 +1,184 @@
+# Stage one of the release: build it, verify it, stage it as a draft.
+#
+# Push a version tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). checks.yml
+# runs as the gate, the Host half (src/dsh -> index.js + lib/) and the phone
+# console (src/svelte -> web/) are built, and the package is verified; only then
+# is a DRAFT GitHub release created. npm is not touched here, and the draft
+# carries no assets: it exists to hold the body and to wait for a human.
+#
+# The body is a template, not generated notes: the DSH plugin banner, a
+# changelog line to edit, and the `**Full Changelog**` comparison against the
+# previous release. Both halves of the banner (`src` and `alt`) and the compare
+# link are derived from the repository, so none of them can go stale.
+#
+# Stage two lives in publish-npm.yml: publishing the draft fires
+# `release: published`, which re-runs the gate, rebuilds from the frozen tag and
+# publishes to npm with provenance. The draft is therefore the only human gate,
+# and nothing ships from this workflow.
+#
+# The Rust probe is a per-platform binary: it stays out of the tarball, and
+# consumers who need media, volume, notifications, GPU/thermal or system
+# location build it from the published sources themselves (INSTALLATION.md).
+#
+# Immutable releases live in repository settings (Settings -> General ->
+# Releases -> "Enforce immutable releases for this repository", or the
+# organization-level equivalent); the draft step warns when it sees the setting
+# off, because publishing this draft would then neither freeze the tag nor
+# protect it.
+name: Draft release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: checks
+    # The same reusable job a branch push runs, so a tag can never skip the
+    # TypeScript, Svelte or Rust checks.
+    uses: ./.github/workflows/checks.yml
+
+  draft:
+    name: draft release ${{ github.ref_name }}
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.8.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          # Exact version, matching local development and checks.yml: latest
+          # 26 LTS. Its bundled npm is 11.x, new enough for trusted publishing.
+          node-version: 26.14.0
+          # Reuse the pnpm store across runs; the key follows pnpm-lock.yaml.
+          cache: pnpm
+
+      # No install scripts run here or for consumers: the package deliberately
+      # declares none, because pnpm blocks dependency build scripts and DSH
+      # reports that as a failed install that has to be approved and retried.
+      - name: Install dependencies
+        run: pnpm ci
+
+      - name: Build the Host and the phone console
+        run: |
+          pnpm build:dsh
+          pnpm build:web
+
+      # Fails on a missing artifact, a private manifest, a declared install
+      # script, a cordis.patch.yml / package name mismatch, a version drift
+      # between package.json, the Host constant and the Rust crate, a tag that
+      # does not match the version, and a tarball that omits or leaks files.
+      # A broken tag therefore never gets as far as a draft release.
+      - name: Verify the package
+        run: node scripts/check-npm-package.mjs --tag "${GITHUB_REF_NAME}"
+
+      - name: Warn about mutable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if enabled=$(gh api "repos/${GITHUB_REPOSITORY}/immutable-releases" --jq .enabled 2>/dev/null); then
+            if [ "$enabled" != "true" ]; then
+              echo "::warning::immutable releases are off for ${GITHUB_REPOSITORY}; publishing the draft will not freeze the tag"
+            fi
+          fi
+
+      # The banner is the button from the READMEs: `src` and `alt` both carry
+      # the DSH version the plugin is built against, read from the pinned DSH
+      # types so bumping that pin cannot leave the banner stale. Only the
+      # changelog line stays a placeholder, to be replaced while this is still a
+      # draft.
+      - name: Generate the draft body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          # A cosmetic banner must never block a release: read the pinned DSH
+          # version, fall back to the one already on the README banner, and
+          # warn instead of failing if neither is there.
+          dsh=$(node -p "(require('./package.json').devDependencies || {})['@deepseek-ai/dsh-api-session-controller'] || ''" 2>/dev/null || true)
+          if [ -z "$dsh" ]; then
+            dsh=$(grep -o 'alt="DeepSeek Harness Plugin for [^"]*"' README.md | head -n1 | sed -e 's/^.* for //' -e 's/"$//' || true)
+          fi
+          if [ -z "$dsh" ]; then
+            dsh=unknown
+            echo "::warning::no DSH version in package.json or README.md; the banner says 'unknown' until it is edited by hand"
+          fi
+          # shields.io renders `_` as a space and `--` as a literal dash.
+          badge=${dsh//_/__}
+          badge=${badge//-/--}
+          badge_url="https://img.shields.io/badge/DSH_Plugin_for-_${badge}-4D6BFE?style=flat&logo=deepseek&logoColor=white"
+          banner="<a href=\"https://github.com/deepseek-ai/deepseek-harness\"><img src=\"${badge_url}\" alt=\"DeepSeek Harness Plugin for ${dsh}\"></a>"
+
+          # The comparison spans two published releases, so a draft or a tag that
+          # never shipped is not part of it.
+          releases=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name')
+          previous=$(echo "$releases" | grep -vx -- "$TAG" | head -n1 || true)
+
+          {
+            echo "$banner"
+            echo "- <Edit your changelog here>"
+            echo
+            if [ -n "$previous" ]; then
+              echo "**Full Changelog**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${previous}...${TAG}"
+            fi
+          } > release-body.md
+          cat release-body.md
+
+      # The draft is the human gate: no assets, no npm upload, just the body to
+      # fill in before the release is published.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+
+          # A re-run of the same tag refreshes the draft instead of failing; a
+          # published release for the same tag means this version already
+          # shipped, and a new version needs a new tag.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true" ]; then
+              echo "Replacing the existing draft release for $TAG."
+              gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+            else
+              echo "::error::The release for $TAG is already published. Publishing is what pushes the version to npm, so a new version needs a new tag."
+              exit 1
+            fi
+          fi
+
+          args=(--draft --title "$TAG" --verify-tag --notes-file release-body.md)
+          case "$version" in
+            *-*) args+=(--prerelease) ;;
+          esac
+
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${args[@]}"
+
+          {
+            echo "### Draft release $TAG"
+            echo ""
+            echo "Fill in the changelog line, then publish the release."
+            echo "Publishing it (immutably, when the repository enforces immutable"
+            echo "releases) runs publish-npm.yml, which rebuilds this tag and pushes"
+            echo "@ohmykreee/dsh-remote-control@$version to npm."
+          } >> "$GITHUB_STEP_SUMMARY"

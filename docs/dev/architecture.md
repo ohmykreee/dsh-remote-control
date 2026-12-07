@@ -91,7 +91,7 @@ window.__ModuleLoader__.load({
 | `locale/` | 插件元信息字典 |
 | `cordis.patch.yml` | bundle patch |
 | `scripts/` | 构建、发布校验、mock 预览、截图、浏览器截图 |
-| `.github/workflows/` | `checks.yml`（门禁）、`publish-npm.yml`（发布） |
+| `.github/workflows/` | `checks.yml`（门禁）、`draft-release.yml`（推标签建 draft release）、`publish-npm.yml`（发布 release 推 npm） |
 | `src/dsh/index.ts` | Host 入口 |
 | `src/dsh/client/` | 侧边栏（React；`sections/` 为九个设置节） |
 | `src/dsh/lib/` | Host 逻辑：`server/`、`quickqa/`、`settings/`、`sessions/`、`account/`、`apps/`、`cache/`、`weather/`、`probe/`、`media/`、`notifications/`、`performance/`、`platform/`、`i18n/`、`shared/` |
