@@ -8,9 +8,9 @@
 #
 # The event is raised by publishing the draft (or by creating a release
 # non-draft in one shot; `created` never fires for drafts). The run checks out
-# that exact tag -- frozen when the repository enforces immutable releases -- and
-# re-runs the gate, because this is a separate run from the tag push: the gate is
-# not a structural precondition here, so it is repeated and not inherited.
+# that exact tag -- frozen when the repository enforces immutable releases --
+# and runs the gate, builds and verifies there: drafting the tag ran none of
+# that, so this is the only run that tests the code being published.
 #
 # Keep the file name: the npm trusted publisher is registered against
 # `publish-npm.yml`, so renaming the file breaks publishing until npm is
@@ -67,8 +67,8 @@ concurrency:
 jobs:
   checks:
     name: checks
-    # Same reusable gate as a branch push and as the tag push that staged this
-    # release, so publishing cannot ship a commit the checks never saw.
+    # The one gate a release passes: the tag push only staged the draft, so
+    # without this a published release would ship a commit the checks never saw.
     uses: ./.github/workflows/checks.yml
 
   publish:
@@ -131,9 +131,9 @@ jobs:
           pnpm build:dsh
           pnpm build:web
 
-      # The release is the approval, not the verification: the gate and the
-      # draft still say nothing about the registry payload, so the publish run
-      # repeats every manifest, version and tarball check.
+      # A green gate says the tests pass, not that the registry payload is
+      # sound: check the manifest, the tag, the version sync and the tarball
+      # contents before anything is uploaded.
       - name: Verify the package
         env:
           TAG: ${{ github.event.release.tag_name }}

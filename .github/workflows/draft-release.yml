@@ -1,24 +1,25 @@
-# Stage one of the release: build it, verify it, stage it as a draft.
+# Stage one of the release: stage the tag as a draft.
 #
-# Push a version tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). checks.yml
-# runs as the gate, the Host half (src/dsh -> index.js + lib/) and the phone
-# console (src/svelte -> web/) are built, and the package is verified; only then
-# is a DRAFT GitHub release created. npm is not touched here, and the draft
-# carries no assets: it exists to hold the body and to wait for a human.
+# Push a version tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). The one check
+# here is the one that makes the draft meaningful: the tag must match the version
+# in package.json. Nothing is built, no test suite runs and npm is not touched --
+# the draft exists to hold the body and to wait for a human.
+#
+# The heavy half lives in publish-npm.yml: publishing the draft fires
+# `release: published`, which runs the gate, rebuilds from the frozen tag,
+# verifies the package against that tag and publishes to npm with provenance.
+# The draft is therefore the only human gate, and nothing ships from this
+# workflow.
 #
 # The body is a template, not generated notes: the DSH plugin banner, a
 # changelog line to edit, and the `**Full Changelog**` comparison against the
 # previous release. Both halves of the banner (`src` and `alt`) and the compare
 # link are derived from the repository, so none of them can go stale.
 #
-# Stage two lives in publish-npm.yml: publishing the draft fires
-# `release: published`, which re-runs the gate, rebuilds from the frozen tag and
-# publishes to npm with provenance. The draft is therefore the only human gate,
-# and nothing ships from this workflow.
-#
-# The Rust probe is a per-platform binary: it stays out of the tarball, and
-# consumers who need media, volume, notifications, GPU/thermal or system
-# location build it from the published sources themselves (INSTALLATION.md).
+# The draft carries no assets. The Rust probe is a per-platform binary: it stays
+# out of the tarball, and consumers who need media, volume, notifications,
+# GPU/thermal or system location build it from the published sources themselves
+# (INSTALLATION.md).
 #
 # Immutable releases live in repository settings (Settings -> General ->
 # Releases -> "Enforce immutable releases for this repository", or the
@@ -40,55 +41,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  checks:
-    name: checks
-    # The same reusable job a branch push runs, so a tag can never skip the
-    # TypeScript, Svelte or Rust checks.
-    uses: ./.github/workflows/checks.yml
-
   draft:
     name: draft release ${{ github.ref_name }}
-    needs: checks
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 12.8.1
-
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          # Exact version, matching local development and checks.yml: latest
-          # 26 LTS. Its bundled npm is 11.x, new enough for trusted publishing.
+          # Exact version, matching local development and the publish run.
           node-version: 26.14.0
-          # Reuse the pnpm store across runs; the key follows pnpm-lock.yaml.
-          cache: pnpm
 
-      # No install scripts run here or for consumers: the package deliberately
-      # declares none, because pnpm blocks dependency build scripts and DSH
-      # reports that as a failed install that has to be approved and retried.
-      - name: Install dependencies
-        run: pnpm ci
-
-      - name: Build the Host and the phone console
+      # A draft for a tag that does not match the package is worse than no
+      # draft: it would carry the wrong notes and block the real tag. The three
+      # version definitions (package.json, the Host constant, the Rust crate) are
+      # compared in full by the publish run, which is where the package is built.
+      - name: Verify the tag
+        id: release
         run: |
-          pnpm build:dsh
-          pnpm build:web
-
-      # Fails on a missing artifact, a private manifest, a declared install
-      # script, a cordis.patch.yml / package name mismatch, a version drift
-      # between package.json, the Host constant and the Rust crate, a tag that
-      # does not match the version, and a tarball that omits or leaks files.
-      # A broken tag therefore never gets as far as a draft release.
-      - name: Verify the package
-        run: node scripts/check-npm-package.mjs --tag "${GITHUB_REF_NAME}"
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version=$(node -p "require('./package.json').version")
+          if [ "${tag#v}" != "$version" ]; then
+            echo "::error::tag ${tag} does not match the package version ${version} in package.json"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag ${tag} -> version ${version}"
 
       - name: Warn about mutable releases
         env:
@@ -150,9 +134,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
-          version=$(node -p "require('./package.json').version")
 
           # A re-run of the same tag refreshes the draft instead of failing; a
           # published release for the same tag means this version already
@@ -168,7 +152,7 @@ jobs:
           fi
 
           args=(--draft --title "$TAG" --verify-tag --notes-file release-body.md)
-          case "$version" in
+          case "$VERSION" in
             *-*) args+=(--prerelease) ;;
           esac
 
@@ -179,6 +163,6 @@ jobs:
             echo ""
             echo "Fill in the changelog line, then publish the release."
             echo "Publishing it (immutably, when the repository enforces immutable"
-            echo "releases) runs publish-npm.yml, which rebuilds this tag and pushes"
-            echo "@ohmykreee/dsh-remote-control@$version to npm."
+            echo "releases) runs publish-npm.yml: the gate, a rebuild of this tag"
+            echo "and the npm publish of @ohmykreee/dsh-remote-control@$VERSION."
           } >> "$GITHUB_STEP_SUMMARY"
