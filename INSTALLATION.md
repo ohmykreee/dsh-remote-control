@@ -30,7 +30,7 @@ npm 包已经包含构建好的插件，所以普通安装不需要 Node.js、pn
 ### 在 DSH 中安装
 
 1. 打开 **设置 → 插件管理 → 安装插件**。
-2. 输入 `@ohmykreee/dsh-remote-control`。需要指定版本时，可写成 `@ohmykreee/dsh-remote-control@1.1.5`。
+2. 输入 `@ohmykreee/dsh-remote-control`。需要指定版本时，可写成 `@ohmykreee/dsh-remote-control@1.1.6`。
 3. 安装并启用，然后重启 DSH。侧边栏应出现 **远程控制台**。
 
 ### 用命令行安装
@@ -274,10 +274,10 @@ node scripts/build-rust.mjs
 **npm 安装：** 在 DSH 插件管理器中升级 **远程控制台**，然后重启 DSH。没有升级入口时，可以用 CLI 安装目标版本：
 
 ```powershell
-dsh plugin --profile desktop add @ohmykreee/dsh-remote-control@1.1.5
+dsh plugin --profile desktop add @ohmykreee/dsh-remote-control@1.1.6
 ```
 
-把 `1.1.5` 换成需要的版本。使用 `DSH_RC_PROBE` 指向外部探针时，插件更新不会影响它。
+把 `1.1.6` 换成需要的版本。使用 `DSH_RC_PROBE` 指向外部探针时，插件更新不会影响它。
 
 **源码安装：** 不需要重新注册，拉取并重新构建即可：
 
