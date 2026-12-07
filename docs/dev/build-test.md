@@ -115,7 +115,7 @@ pnpm shot -- --timer countdown --out .mock-web/countdown.png
 
 ## CI
 
-`.github/workflows/checks.yml`：单个 Ubuntu job，分支推送、手动触发、以及被 `publish-npm.yml` 通过 `workflow_call` 复用时都跑同一套检查。
+`.github/workflows/checks.yml`：单个 Ubuntu job，分支推送、手动触发、以及被 `draft-release.yml` 与 `publish-npm.yml` 通过 `workflow_call` 复用时都跑同一套检查。
 
 - 固定 Node `26.14.0`、pnpm `12.8.1`、Rust `1.99.1`（含 rustfmt）；
 - 缓存 cargo registry（key 为 `src/rust/Cargo.lock` 哈希）；
@@ -127,12 +127,12 @@ pnpm shot -- --timer countdown --out .mock-web/countdown.png
 
 发布分两个工作流、人在中间：`.github/workflows/draft-release.yml` 在推标签时建 draft release，`.github/workflows/publish-npm.yml` 在发布该 release 时把包发到 `@ohmykreee/dsh-remote-control`。trusted publisher 按工作流文件名注册，所以 `publish-npm.yml` 不能改名。
 
-- 触发：推 `v[0-9]*` 标签 → `draft-release.yml` 只核对标签与 `package.json` 版本一致，然后建一个不带任何附件的 draft release（不构建、不跑检查、不碰 npm）；在 GitHub 上发布该 release（`release: published`）→ `publish-npm.yml` 跑 `checks.yml` 门禁、检出被冻结的标签、构建、完整校验、推 npm。
+- 触发：推 `v[0-9]*` 标签 → `draft-release.yml` 跑 `checks.yml` 门禁并核对标签与 `package.json` 版本一致，全过了才建一个不带任何附件的 draft release（不构建、不碰 npm）；在 GitHub 上发布该 release（`release: published`）→ `publish-npm.yml` 再跑一遍门禁、检出被冻结的标签、构建、完整校验、推 npm。
 - 没有手动触发：`publish-npm.yml` 只认 `release: published`。加 `workflow_dispatch` 等于让任何有 Actions 写权限的人绕过 release，直接把某个 ref 上的标签推到 npm。
 - release 不带附件，也不生成附件 attestation：包在发布阶段由被冻结的标签重新构建，npm provenance 记录同一条标签与提交。
 - draft 正文是模板，不是自动生成的 notes：DSH 插件 banner（`src` 与 `alt` 里的 DSH 版本都取自 `package.json` 固定的 `@deepseek-ai/dsh-api-session-controller`，badge 里的 `-` 按 shields.io 规则转义成 `--`，与两份 README 的 banner 逐字一致；读不到 DSH 版本时先回退到 README banner 里的版本，再读不到就写成 `unknown` 并告警，不会让发布失败）、一行待填的更新日志 `<Edit your changelog here>`、以及 `**Full Changelog**: <server>/<repo>/compare/<上一个已发布 release 的标签>...<本标签>`；没有上一个 release 时省略这一行。
 - 不可变 release：在仓库设置里开启（Settings → General → Releases → 强制执行不可变 release；组织级同理），发布后标签冻结、release 由 GitHub 签名。未开启时 draft 阶段会给出警告。
-- 门禁：`jobs.checks` 是 `uses: ./.github/workflows/checks.yml`，只在 `publish-npm.yml` 里跑，套在构建与 `check-npm-package.mjs --tag` 之前。标签阶段只有「标签 = 版本」这一项。检查因此发生在 release 已经发布之后，发布前要在本地跑过 `pnpm check` / `pnpm test` / `pnpm test:unit`，否则只能靠新版本修。
+- 门禁：`jobs.checks` 是 `uses: ./.github/workflows/checks.yml`，标签推送和发布 release 是两次独立运行，各自都完整跑一遍，不跨运行复用结果。标签阶段另外只核对「标签 = 版本」；发布阶段在门禁之后再构建并跑 `check-npm-package.mjs --tag`。
 - 构建：只跑 `pnpm build:dsh` 与 `pnpm build:web`；探针是平台相关的本机构建产物，不进 npm 包。
 - 校验：`node scripts/check-npm-package.mjs --tag <tag>` 在发布阶段验证产物、清单策略、版本 / 标签一致、版本三处同步（`package.json` / `src/dsh/lib/shared/util.ts` 的 `VERSION` / `src/rust/Cargo.toml`）和 tarball 内容；上限 25 MiB / 5000 条目，禁止 `test/`、`.github/`、`native/`、`src/rust/target/` 等路径。
 - 发布：`npm publish --provenance --access public --tag latest|next`（预发布版本走 `next`）。认证用 npm Trusted Publishing（OIDC），工作流里没有 token / secret：job 带 `id-token: write` 并在 `npm` environment 下运行。同版本已在 registry 上时跳过，重跑安全。

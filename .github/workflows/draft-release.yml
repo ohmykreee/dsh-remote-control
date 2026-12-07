@@ -1,12 +1,12 @@
 # Stage one of the release: stage the tag as a draft.
 #
-# Push a version tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). The one check
-# here is the one that makes the draft meaningful: the tag must match the version
-# in package.json. Nothing is built, no test suite runs and npm is not touched --
+# Push a version tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). checks.yml
+# runs as the gate and the tag must match the version in package.json; only then
+# is a DRAFT GitHub release created. Nothing is built and npm is not touched --
 # the draft exists to hold the body and to wait for a human.
 #
 # The heavy half lives in publish-npm.yml: publishing the draft fires
-# `release: published`, which runs the gate, rebuilds from the frozen tag,
+# `release: published`, which runs the gate again, rebuilds from the frozen tag,
 # verifies the package against that tag and publishes to npm with provenance.
 # The draft is therefore the only human gate, and nothing ships from this
 # workflow.
@@ -41,8 +41,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    name: checks
+    # The same reusable job a branch push runs, so a tag can never skip the
+    # TypeScript, Svelte or Rust checks.
+    uses: ./.github/workflows/checks.yml
+
   draft:
     name: draft release ${{ github.ref_name }}
+    needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

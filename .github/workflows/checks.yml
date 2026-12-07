@@ -1,5 +1,6 @@
 # TypeScript + Rust gate. Runs on every branch push, on demand, and as the
-# reusable gate that publish-npm.yml calls through `workflow_call`.
+# reusable gate that draft-release.yml and publish-npm.yml call through
+# `workflow_call`.
 #
 # One job keeps the whole gate on one runner: the same Node/pnpm/Rust versions
 # are installed once, then the Host/Svelte checks and the native probe tests run
@@ -9,9 +10,8 @@ name: Checks
 
 on:
   push:
-    # Branch pushes only: a version tag only stages the draft (draft-release.yml,
-    # which does not run this gate); publishing that draft runs the gate through
-    # publish-npm.yml, so listening to tags here would run it twice.
+    # Branch pushes only: a version tag runs draft-release.yml, which calls this
+    # workflow itself, so listening to tags here would run the gate twice.
     branches:
       - '**'
   workflow_call:
