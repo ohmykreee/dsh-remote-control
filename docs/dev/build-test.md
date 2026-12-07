@@ -128,10 +128,11 @@ pnpm shot -- --timer countdown --out .mock-web/countdown.png
 发布分两个工作流、人在中间：`.github/workflows/draft-release.yml` 在推标签时建 draft release，`.github/workflows/publish-npm.yml` 在发布该 release 时把包发到 `@ohmykreee/dsh-remote-control`。trusted publisher 按工作流文件名注册，所以 `publish-npm.yml` 不能改名。
 
 - 触发：推 `v[0-9]*` 标签 → `draft-release.yml` 跑 `checks.yml` 门禁并核对标签与 `package.json` 版本一致，全过了才建一个不带任何附件的 draft release（不构建、不碰 npm）；在 GitHub 上发布该 release（`release: published`）→ `publish-npm.yml` 再跑一遍门禁、检出被冻结的标签、构建、完整校验、推 npm。
+- 身份：draft 由仓库自己的 GitHub App（`kre3-helper`，Client ID `Iv23liktMcC3OKJP80EW`、App ID `6101271`，都是公开值，直接写在 workflow 里）创建，作者因此是 App 而不是 `github-actions[bot]`；`draft-release.yml` 用 `actions/create-github-app-token` 换 installation token（限定本仓库、`contents: write`、job 结束即吊销），查看 / 替换 / 创建 draft 都走这个 token，job 自身只要 `contents: read`。私有 key 只存在仓库 secret `RELEASE_APP_PRIVATE_KEY`，App 需要 Repository permissions → Contents: Read and write。npm 发布仍走 OIDC trusted publishing，与 App 无关。
 - 没有手动触发：`publish-npm.yml` 只认 `release: published`。加 `workflow_dispatch` 等于让任何有 Actions 写权限的人绕过 release，直接把某个 ref 上的标签推到 npm。
 - release 不带附件，也不生成附件 attestation：包在发布阶段由被冻结的标签重新构建，npm provenance 记录同一条标签与提交。
 - draft 正文是模板，不是自动生成的 notes：DSH 插件 banner（`src` 与 `alt` 里的 DSH 版本都取自 `package.json` 固定的 `@deepseek-ai/dsh-api-session-controller`，badge 里的 `-` 按 shields.io 规则转义成 `--`，与两份 README 的 banner 逐字一致；读不到 DSH 版本时先回退到 README banner 里的版本，再读不到就写成 `unknown` 并告警，不会让发布失败）、一行待填的更新日志 `<Edit your changelog here>`、以及 `**Full Changelog**: <server>/<repo>/compare/<上一个已发布 release 的标签>...<本标签>`；没有上一个 release 时省略这一行。
-- 不可变 release：在仓库设置里开启（Settings → General → Releases → 强制执行不可变 release；组织级同理），发布后标签冻结、release 由 GitHub 签名。未开启时 draft 阶段会给出警告。
+- 不可变 release：在仓库设置里开启（Settings → General → Releases → 强制执行不可变 release；组织级同理），发布后标签冻结、release 由 GitHub 签名。draft 阶段会读这个设置并提示未开启，但该接口只允许仓库管理员读，workflow 的 token 读不到时静默跳过。
 - 门禁：`jobs.checks` 是 `uses: ./.github/workflows/checks.yml`，标签推送和发布 release 是两次独立运行，各自都完整跑一遍，不跨运行复用结果。标签阶段另外只核对「标签 = 版本」；发布阶段在门禁之后再构建并跑 `check-npm-package.mjs --tag`。
 - 构建：只跑 `pnpm build:dsh` 与 `pnpm build:web`；探针是平台相关的本机构建产物，不进 npm 包。
 - 校验：`node scripts/check-npm-package.mjs --tag <tag>` 在发布阶段验证产物、清单策略、版本 / 标签一致、版本三处同步（`package.json` / `src/dsh/lib/shared/util.ts` 的 `VERSION` / `src/rust/Cargo.toml`）和 tarball 内容；上限 25 MiB / 5000 条目，禁止 `test/`、`.github/`、`native/`、`src/rust/target/` 等路径。

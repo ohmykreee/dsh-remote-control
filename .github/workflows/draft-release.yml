@@ -11,6 +11,14 @@
 # The draft is therefore the only human gate, and nothing ships from this
 # workflow.
 #
+# The draft is authored by this repository's own GitHub App (`kre3-helper`), not
+# by `github-actions[bot]`: its Client ID (App ID 6101271) is a public value and
+# lives inline below, and the only secret is the App's private key
+# (`RELEASE_APP_PRIVATE_KEY`). Each run mints an installation token narrowed to
+# this repository and to `contents: write`, so the job itself only needs
+# `contents: read`. AGENTS.md and docs/dev/build-test.md record the identity and
+# where the key lives.
+#
 # The body is a template, not generated notes: the DSH plugin banner, a
 # changelog line to edit, and the `**Full Changelog**` comparison against the
 # previous release. Both halves of the banner (`src` and `alt`) and the compare
@@ -23,9 +31,10 @@
 #
 # Immutable releases live in repository settings (Settings -> General ->
 # Releases -> "Enforce immutable releases for this repository", or the
-# organization-level equivalent); the draft step warns when it sees the setting
-# off, because publishing this draft would then neither freeze the tag nor
-# protect it.
+# organization-level equivalent); the draft step tries to warn when it sees the
+# setting off, because publishing this draft would then neither freeze the tag
+# nor protect it. That setting is only readable by repository admins, so the
+# check is best-effort and skips silently otherwise.
 name: Draft release
 
 on:
@@ -53,7 +62,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      # Checkout only. The draft is written with the GitHub App's installation
+      # token below, so the job never hands `contents: write` to
+      # `github-actions[bot]`; the identity that publishes the draft is the App.
+      contents: read
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -137,9 +149,29 @@ jobs:
 
       # The draft is the human gate: no assets, no npm upload, just the body to
       # fill in before the release is published.
+      #
+      # It is created as this repository's own GitHub App (`kre3-helper`; App ID
+      # 6101271, Client ID Iv23liktMcC3OKJP80EW, both public) instead of
+      # `github-actions[bot]`, so the release author is the App. The App needs
+      # Repository permissions -> Contents: Read and write, and its private key
+      # is the repository secret `RELEASE_APP_PRIVATE_KEY`. The token is narrowed
+      # to this repository and revoked when the job ends; viewing, replacing and
+      # creating the draft all use it, so nothing here writes with `github.token`.
+      - name: Create a release token for the App
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          # The Client ID, not the numeric App ID: `client-id` is what v3 takes
+          # natively, and `app-id` is deprecated.
+          client-id: Iv23liktMcC3OKJP80EW
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
       - name: Create the draft release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
