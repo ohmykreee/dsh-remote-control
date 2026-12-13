@@ -46,8 +46,11 @@ const speechController = {
   },
 };
 
-const sessionController = {
-  async modelCatalog() {
+// DSH 0.3 publishes the deployment model catalog as the `models` Remote
+// namespace, backed by `modelController`; the Session controller only carries
+// session commands.
+const modelController = {
+  async catalog() {
     return {
       default: { provider: 'deepseek', model: 'deepseek-flash', reasoningEffort: 'high' },
       routableProviders: ['deepseek'],
@@ -70,6 +73,9 @@ const sessionController = {
       failures: [],
     };
   },
+};
+
+const sessionController = {
   async create(request) {
     createCalls.push(request);
     sessionSerial += 1;
@@ -213,6 +219,7 @@ const sessionController = {
 const ctx = {
   get(name) {
     if (name === 'speechController') return speechController;
+    if (name === 'modelController') return modelController;
     if (name === 'sessionController') return sessionController;
     if (name === 'workspaces' || name === 'workspaceRegistry') return {
       list: () => workspaces,

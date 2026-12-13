@@ -20,7 +20,7 @@ pnpm build:rust  # 可选：原生探针
 
 ## DSH 公开类型依赖
 
-`devDependencies` 里固定了三个只用于 `import type` 的 DSH 包（`0.2.2-rc.5`）：`@deepseek-ai/dsh-api-session-controller`、`@deepseek-ai/dsh-experimental-api-speech-to-text`、`@deepseek-ai/dsh-experimental-speech-to-text`。
+`devDependencies` 里固定了四个只用于 `import type` 的 DSH 包（`0.3.0-rc.1`）：`@deepseek-ai/dsh-api-session-controller`、`@deepseek-ai/dsh-api-workspace-controller`、`@deepseek-ai/dsh-experimental-api-speech-to-text`、`@deepseek-ai/dsh-experimental-speech-to-text`。
 
 - 它们只用于类型检查；编译后不会出现在 `index.js` / `lib/` 里，运行时也不安装。
 - `tsc` 不下载任何包；`pnpm install` 会从 npm 安装这些 devDependencies。CI 不需要安装 DSH Desktop，但需要能访问 registry（或命中 pnpm store）；跳过 devDependencies 安装时，类型检查会因为找不到模块而失败。

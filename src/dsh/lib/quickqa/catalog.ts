@@ -167,53 +167,72 @@ function reasoningOf(value: unknown): QuickQaModel['reasoning'] {
   return { efforts, defaultEffort: text(value.defaultEffort, 120) };
 }
 
+/** One service that publishes the deployment model catalog. */
+interface ModelCatalogSource {
+  /** DSH 0.3 and later: backs the `models` Remote namespace. */
+  catalog?(): Promise<unknown>;
+  /** Earlier DSH releases published the same record on the Session controller. */
+  modelCatalog?(): Promise<unknown>;
+}
+
+/**
+ * Read the deployment catalog record from whichever service publishes it.
+ * The record shape (`default`, `groups`, `failures`) is identical on both.
+ */
+async function readCatalogPayload(ctx: DshContext, errors: string[]): Promise<JsonRecord | null> {
+  const model = ctx.get?.('modelController') as ModelCatalogSource | undefined;
+  const session = ctx.get?.('sessionController') as ModelCatalogSource | undefined;
+  const readers = [() => model?.catalog?.(), () => session?.modelCatalog?.()];
+  for (const read of readers) {
+    try {
+      const raw = await read();
+      if (isRecord(raw)) return raw;
+    } catch (errorValue) {
+      errors.push(serializeError(errorValue));
+    }
+  }
+  return null;
+}
+
 async function readModelCatalog(ctx: DshContext, errors: string[]): Promise<QuickQaModelCatalog> {
   // The catalog only lists route metadata; image input is resolved through the
   // official LLM seam exactly like the Session controller does on admission.
   const llm = ctx.get?.('llm') as LlmLike | undefined;
-  const controller = ctx.get?.('sessionController') as
-    | { modelCatalog?(): Promise<unknown> }
-    | undefined;
-  if (controller?.modelCatalog) {
-    try {
-      const raw = await controller.modelCatalog();
-      const record: JsonRecord = isRecord(raw) ? raw : {};
-      const groupsRaw = Array.isArray(record.groups) ? record.groups : [];
-      const groups: QuickQaModelGroup[] = [];
-      for (const group of groupsRaw) {
-        if (!isRecord(group)) continue;
-        const modelsRaw = Array.isArray(group.models) ? group.models : [];
-        const models: QuickQaModel[] = [];
-        for (const model of modelsRaw) {
-          if (!isRecord(model)) continue;
-          const id = text(model.id, 300);
-          if (!id) continue;
-          models.push({
-            id,
-            name: text(model.name, 200) || id,
-            ...(typeof model.description === 'string' ? { description: text(model.description, 500) } : {}),
-            reasoning: reasoningOf(model.reasoning),
-            imageInput: true,
-          });
-        }
-        if (models.length === 0) continue;
-        groups.push({ id: text(group.id, 200), name: text(group.name, 200) || text(group.id, 200), models });
+  const record = await readCatalogPayload(ctx, errors);
+  if (record) {
+    const groupsRaw = Array.isArray(record.groups) ? record.groups : [];
+    const groups: QuickQaModelGroup[] = [];
+    for (const group of groupsRaw) {
+      if (!isRecord(group)) continue;
+      const modelsRaw = Array.isArray(group.models) ? group.models : [];
+      const models: QuickQaModel[] = [];
+      for (const model of modelsRaw) {
+        if (!isRecord(model)) continue;
+        const id = text(model.id, 300);
+        if (!id) continue;
+        models.push({
+          id,
+          name: text(model.name, 200) || id,
+          ...(typeof model.description === 'string' ? { description: text(model.description, 500) } : {}),
+          reasoning: reasoningOf(model.reasoning),
+          imageInput: true,
+        });
       }
-      await Promise.all(groups.flatMap((group) => group.models.map(async (model) => {
-        model.imageInput = await resolveImageInput(llm, group.id, model.id);
-      })));
-      const failuresRaw = Array.isArray(record.failures) ? record.failures : [];
-      const failures = failuresRaw
-        .filter(isRecord)
-        .map((entry) => ({
-          id: text(entry.id, 200),
-          name: text(entry.name, 200) || text(entry.id, 200),
-          message: text(entry.message, 500),
-        }));
-      return { default: selectionOf(record.default), groups, failures };
-    } catch (errorValue) {
-      errors.push(serializeError(errorValue));
+      if (models.length === 0) continue;
+      groups.push({ id: text(group.id, 200), name: text(group.name, 200) || text(group.id, 200), models });
     }
+    await Promise.all(groups.flatMap((group) => group.models.map(async (model) => {
+      model.imageInput = await resolveImageInput(llm, group.id, model.id);
+    })));
+    const failuresRaw = Array.isArray(record.failures) ? record.failures : [];
+    const failures = failuresRaw
+      .filter(isRecord)
+      .map((entry) => ({
+        id: text(entry.id, 200),
+        name: text(entry.name, 200) || text(entry.id, 200),
+        message: text(entry.message, 500),
+      }));
+    return { default: selectionOf(record.default), groups, failures };
   }
 
   // Minimal compositions may not mount the session controller but still have
