@@ -288,7 +288,14 @@ export function createHubController(
 
   async function handleSocketMessage(client: WebSocketClient, message: unknown): Promise<void> {
     if (!isRecord(message)) return;
-    if (message.type === 'quickqa-ask' || message.type === 'quickqa-stop' || message.type === 'quickqa-reset') {
+    if (
+      message.type === 'quickqa-ask'
+      || message.type === 'quickqa-stop'
+      || message.type === 'quickqa-reset'
+      || message.type === 'quickqa-speak'
+      || message.type === 'quickqa-speak-segment'
+      || message.type === 'quickqa-speak-stop'
+    ) {
       await quickqa.handleMessage(client, message);
       return;
     }

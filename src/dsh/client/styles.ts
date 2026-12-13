@@ -704,18 +704,13 @@ export const CSS = `
 .drc-field select:disabled,
 .drc-field textarea:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* Quick Q&A: compact voice row and one horizontal settings row per workspace. */
+/* Quick Q&A: two plugin status rows, one horizontal settings row per workspace. */
 .drc-quickqa-groups { display: flex; flex-direction: column; gap: 10px; }
 .drc-quickqa-gated { opacity: 0.62; }
-.drc-quickqa-voice-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-  padding: 8px 0 4px;
-}
-.drc-quickqa-voice-row .drc-row-desc { flex: 1 1 180px; margin: 0; }
-.drc-quickqa-voice-row .drc-status { flex: 0 0 auto; }
+.drc-quickqa-plugins { display: flex; flex-direction: column; }
+/* The two plugin rows read as one status block: no rule between them. */
+.drc-quickqa-plugins .drc-status-row + .drc-status-row::before { display: none; }
+.drc-quickqa-plugin-refresh { display: flex; justify-content: flex-end; padding: 4px 0 14px; }
 .drc-quickqa-workspaces,
 .drc-list { display: flex; flex-direction: column; }
 .drc-quickqa-workspace-row.drc-order-row {
@@ -1230,6 +1225,20 @@ body.drc-sorting * {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.drc-status-row.is-inline { gap: 10px; }
+.drc-status-row.is-inline .drc-status-main {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.drc-status-row.is-inline .drc-status-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .drc-status-label {

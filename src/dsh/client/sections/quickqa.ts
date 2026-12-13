@@ -7,7 +7,7 @@
  */
 
 import type * as React from 'react';
-import { Btn, LinkedHint, Row, Select, Toggle, groupHead, h, sectionHead } from '../ui.js';
+import { Btn, LinkedHint, Row, Select, StatusRow, Toggle, groupHead, h, sectionHead } from '../ui.js';
 import { effectiveQuickQaModel, quickQaImageInput } from '../logic.js';
 import type {
   PanelApi,
@@ -15,18 +15,48 @@ import type {
   QuickQaWorkspaceOption,
 } from '../types.js';
 
-function voiceGroup(api: PanelApi): React.ReactElement {
+/**
+ * The first card reports both official plugins the page depends on: voice
+ * input gates every settings control, while read aloud only controls whether
+ * the phone offers the read action. A missing read-aloud plugin is not an
+ * error: Quick Q&A still works without it.
+ */
+function pluginGroup(api: PanelApi): React.ReactElement {
   const { t, quickQaOptions, quickQaBusy, refreshQuickQaOptions } = api;
   const ready = quickQaOptions?.voice?.ready === true;
   const provider = String(quickQaOptions?.voice?.providerName || '');
+  const readAloud = quickQaOptions?.readAloud;
+  const readAloudReady = readAloud?.ready === true;
+  const readAloudVoice = String(readAloud?.voice || '');
+  const readAloudKnown = quickQaOptions !== null;
+  const readAloudBadLabel = readAloud?.phase === 'sign-in-required'
+    ? t('quickqaReadAloudSignIn')
+    : readAloud?.phase === 'unavailable'
+      ? t('quickqaReadAloudUnavailable')
+      : t('quickqaReadAloudNotReady');
   return h('div', { className: 'drc-group' },
-    groupHead(t('quickqaVoice'), t('quickqaVoiceHint')),
-    h('div', { className: 'drc-quickqa-voice-row' },
-      h('span', { className: 'drc-row-desc' }, provider),
-      h('span', { className: 'drc-status' },
-        h('i', { className: `drc-dot ${ready ? 'ok' : 'bad'}` }),
-        ready ? t('quickqaVoiceReady') : t('quickqaVoiceNotReady'),
-      ),
+    groupHead(t('quickqaPlugins'), t('quickqaPluginsHint')),
+    h('div', { className: 'drc-quickqa-plugins' },
+      h(StatusRow, {
+        label: t('quickqaVoice'),
+        value: quickQaOptions === null ? undefined : ready,
+        detail: provider,
+        inline: true,
+        okLabel: t('quickqaVoiceReady'),
+        badLabel: t('quickqaVoiceNotReady'),
+        pendingLabel: '',
+      }),
+      h(StatusRow, {
+        label: t('quickqaReadAloud'),
+        value: readAloudKnown ? readAloudReady : undefined,
+        detail: readAloudVoice,
+        inline: true,
+        okLabel: t('quickqaVoiceReady'),
+        badLabel: readAloudBadLabel,
+        pendingLabel: '',
+      }),
+    ),
+    h('div', { className: 'drc-quickqa-plugin-refresh' },
       h(Btn, { small: true, disabled: quickQaBusy, onClick: () => void refreshQuickQaOptions(true) }, t('quickqaRefreshStatus')),
     ),
     ready ? null : h('p', { className: 'drc-row-desc' }, t('quickqaVoiceGate')),
@@ -322,7 +352,7 @@ export function renderQuickQa(api: PanelApi): React.ReactElement {
     errors.length > 0
       ? h('p', { className: 'drc-banner is-error' }, `${t('quickqaOptionsError')} ${errors.join('; ')}`)
       : null,
-    voiceGroup(api),
+    pluginGroup(api),
     h('div', { className: `drc-quickqa-groups${ready ? '' : ' drc-quickqa-gated'}` },
       ready ? null : h('p', { className: 'drc-row-desc' }, t('quickqaGateHint')),
       modelGroup(api),

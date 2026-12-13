@@ -224,6 +224,12 @@ export interface QuickQaOptionsPayload {
     providerName?: string;
     language?: string;
   };
+  /** Official read-aloud plugin status; independent of the voice-input gate. */
+  readAloud?: {
+    ready?: boolean;
+    phase?: 'ready' | 'sign-in-required' | 'unavailable' | 'missing' | string;
+    voice?: string;
+  };
   model?: QuickQaModelCatalog;
   workspaces?: QuickQaWorkspaceOption[];
   modes?: QuickQaModeOption[];
@@ -240,6 +246,7 @@ export interface QuickQaOptionsPayload {
 /** Quick Q&A settings exposed to the phone console. */
 export interface RemoteQuickQaSettings {
   voiceReady?: boolean;
+  readAloudReady?: boolean;
   defaultWorkspaceId?: string;
   defaultWorkspaceTitle?: string;
   pinned?: Array<{ id: string; title: string; path: string }>;

@@ -28,6 +28,7 @@ import type {
   SessionSelectModelRequest,
   SessionSelectModelValue,
 } from '@deepseek-ai/dsh-api-session-controller/types';
+import type { ReadingPlan, SegmentRequest } from '@deepseek-ai/dsh-read-aloud/types';
 import {
   bestQuickQaSelection,
   createQuickQaCatalog,
@@ -40,6 +41,7 @@ import {
   type QuickQaImage,
   type QuickQaImageMediaType,
 } from './image.js';
+import { createReadAloudBridge } from './speech.js';
 import { isVoiceReady, transcribeAudio } from './voice.js';
 
 export interface QuickQaServiceOptions {
@@ -48,12 +50,16 @@ export interface QuickQaServiceOptions {
   pending: PendingTracker;
   log: (message: string) => void;
   getLocale: () => PluginLocale;
+  /** Called when the official read-aloud readiness changes, so clients see it immediately. */
+  onReadAloudChange?: () => void;
 }
 
 export interface QuickQaService {
   readOptions(force?: boolean): Promise<QuickQaOptions>;
   remoteSettings(): RemoteSettingsPayload['quickqa'];
   isVoiceReady(): boolean;
+  /** Whether the official read-aloud plugin can speak a reply right now. */
+  isReadAloudReady(): boolean;
   /** Whether this profile lets the phone attach one image to a question. */
   canAttachImages(): boolean;
   /** Keep one uploaded image until the next prompt claims it. */
@@ -112,6 +118,22 @@ interface QuickQaRun {
   abort: AbortController | null;
   turnId: number;
   pendingSignature: string;
+  /** Identity of the latest finalized assistant message, for the read-aloud plan. */
+  replyId: string;
+  /** Read-aloud stream of this run, if one is active. */
+  speech: QuickQaSpeech | null;
+}
+
+/** One paced reading of the latest answer. */
+interface QuickQaSpeech {
+  /** Assistant message the plan was made for. */
+  messageId: string;
+  /** Null while the plan request is still in flight. */
+  plan: ReadingPlan | null;
+  /** Lifetime of the reading; a new reading or a new turn aborts it. */
+  session: AbortController;
+  /** Current segment request; a newer request or a stop aborts it. */
+  segment: AbortController | null;
 }
 
 const FOLLOW_TIMEOUT_MS = 15 * 60_000;
@@ -232,7 +254,8 @@ function resolveWorkspaceId(deps: QuickQaServiceOptions, requested: string): str
 }
 
 export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaService {
-  const catalog = createQuickQaCatalog(deps.ctx);
+  const readAloud = createReadAloudBridge(deps.ctx, deps.onReadAloudChange);
+  const catalog = createQuickQaCatalog(deps.ctx, () => readAloud.status());
   const images = createQuickQaImageStore();
   const runs = new Map<string, QuickQaRun>();
   /** Last successful catalog read, used for the synchronous settings push. */
@@ -243,6 +266,10 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
   }
 
   async function readOptions(force = false): Promise<QuickQaOptions> {
+    // The settings card reports both official plugins; wait briefly for the
+    // read-aloud subscription's first snapshot instead of showing a stale
+    // "not ready" on the very first open.
+    await readAloud.whenKnown(1000);
     const options = await catalog.read(force);
     lastCatalog = options;
     return options;
@@ -274,6 +301,18 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
     });
   }
 
+  function sendSpeechError(client: WebSocketClient, key: Parameters<typeof hostMessage>[1]): void {
+    client.send({ type: 'quickqa-speech-error', error: hostMessage(locale(), key) });
+  }
+
+  /** End the reading of one run; the phone already stopped or a new turn replaced it. */
+  function stopSpeech(run: QuickQaRun): void {
+    const speech = run.speech;
+    run.speech = null;
+    speech?.segment?.abort();
+    speech?.session.abort();
+  }
+
   function remoteSettings(): RemoteSettingsPayload['quickqa'] {
     const settings = deps.getSettings();
     const registry = service<WorkspaceRegistryService>(deps.ctx, 'workspaceRegistry');
@@ -293,6 +332,7 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
     const defaultWorkspace = workspace(settings.quickqa.defaultWorkspaceId);
     return {
       voiceReady: isVoiceReady(deps.ctx),
+      readAloudReady: readAloud.status().ready,
       defaultWorkspaceId: defaultWorkspace?.id ?? '',
       defaultWorkspaceTitle: defaultWorkspace?.title ?? '',
       pinned,
@@ -458,6 +498,13 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
         // Visible prose is forwarded live from assistant stream frames; this
         // value is the final text-only message used to reconcile at turn end.
         answer = hasToolCall ? '' : messageText(message);
+        // Read-aloud reads one finalized assistant message by identity. A
+        // tool-call message carries no final prose, so it never becomes the
+        // spoken reply.
+        if (!hasToolCall) {
+          const replyId = safeString(message.id, 300);
+          if (replyId) run.replyId = replyId;
+        }
         return;
       }
       if (type === 'turn/end' && turnOf(event) === targetTurn) {
@@ -620,6 +667,9 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
     }
     const targetTurn = baseline + 1;
     const turnId = ++run.turnId;
+    // A new turn replaces the answer the previous reading spoke.
+    stopSpeech(run);
+    run.replyId = '';
     const abort = new AbortController();
     run.abort = abort;
     run.busy = true;
@@ -690,6 +740,8 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
       abort: null,
       turnId: 0,
       pendingSignature: '',
+      replyId: '',
+      speech: null,
     };
     runs.set(client.id, placeholder);
     try {
@@ -778,7 +830,10 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
       await followUp(client, run, text, image);
       return;
     }
-    if (run) runs.delete(client.id);
+    if (run) {
+      stopSpeech(run);
+      runs.delete(client.id);
+    }
     await startNew(client, text, safeString(message.workspaceId, 300), image);
   }
 
@@ -791,15 +846,140 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
     }
   }
 
+  /**
+   * Start reading the latest finalized answer through the official controller.
+   *
+   * Only the plan travels back first; the phone requests one segment whenever
+   * its playback buffer runs low, so text the listener never reaches is never
+   * synthesized.
+   */
+  async function handleSpeak(client: WebSocketClient): Promise<void> {
+    const run = runs.get(client.id);
+    if (!run?.sessionId) {
+      sendSpeechError(client, 'quickqaReadAloudNoReply');
+      return;
+    }
+    if (run.busy) {
+      sendSpeechError(client, 'quickqaBusy');
+      return;
+    }
+    if (!readAloud.status().ready) {
+      sendSpeechError(client, 'quickqaReadAloudNotReady');
+      return;
+    }
+    const messageId = run.replyId;
+    if (!messageId) {
+      sendSpeechError(client, 'quickqaReadAloudNoReply');
+      return;
+    }
+    stopSpeech(run);
+    const session = new AbortController();
+    const speech: QuickQaSpeech = { messageId, plan: null, session, segment: null };
+    run.speech = speech;
+    let plan: ReadingPlan;
+    try {
+      plan = await readAloud.plan(run.sessionId, messageId, session.signal);
+    } catch (errorValue) {
+      if (run.speech !== speech || session.signal.aborted) return;
+      run.speech = null;
+      deps.log(`quickqa: read-aloud plan failed: ${serializeError(errorValue)}`);
+      sendSpeechError(client, 'quickqaReadAloudFailed');
+      return;
+    }
+    if (run.speech !== speech || session.signal.aborted) return;
+    if (!Array.isArray(plan?.segments) || plan.segments.length === 0) {
+      run.speech = null;
+      sendSpeechError(client, 'quickqaReadAloudNoText');
+      return;
+    }
+    speech.plan = plan;
+    client.send({
+      type: 'quickqa-speech-plan',
+      sessionId: run.sessionId,
+      seq: Number(plan.seq) || 0,
+      sampleRate: Number(plan.sampleRate) || 0,
+      voice: safeString(plan.voice, 200),
+      dispatchBelowMs: Number(plan.dispatchBelowMs) || 0,
+      segments: plan.segments.length,
+    });
+  }
+
+  /** Stream one planned segment; the phone asks for the next when its buffer runs low. */
+  function handleSpeakSegment(client: WebSocketClient, message: JsonRecord): void {
+    const run = runs.get(client.id);
+    const speech = run?.speech;
+    const plan = speech?.plan;
+    const index = Math.trunc(Number(message.index));
+    if (!run || !speech || !plan || !Number.isInteger(index) || index < 0 || index >= plan.segments.length) {
+      sendSpeechError(client, 'quickqaReadAloudFailed');
+      return;
+    }
+    speech.segment?.abort();
+    const segment = new AbortController();
+    speech.segment = segment;
+    void streamSpeech(client, run, speech, index, segment);
+  }
+
+  async function streamSpeech(
+    client: WebSocketClient,
+    run: QuickQaRun,
+    speech: QuickQaSpeech,
+    index: number,
+    segment: AbortController,
+  ): Promise<void> {
+    const plan = speech.plan;
+    if (!plan) return;
+    const range = plan.segments[index];
+    const request: SegmentRequest = {
+      sessionId: run.sessionId as SegmentRequest['sessionId'],
+      messageId: speech.messageId as SegmentRequest['messageId'],
+      seq: plan.seq,
+      voice: plan.voice,
+      start: range.start,
+      end: range.end,
+    };
+    try {
+      for await (const frame of readAloud.synthesize(request, segment.signal)) {
+        if (segment.signal.aborted || run.speech !== speech) return;
+        const pcm = typeof frame?.pcm === 'string' ? frame.pcm : '';
+        if (!pcm) continue;
+        client.send({ type: 'quickqa-speech-audio', pcm });
+      }
+      if (segment.signal.aborted || run.speech !== speech) return;
+      speech.segment = null;
+      client.send({ type: 'quickqa-speech-segment', index });
+    } catch (errorValue) {
+      if (segment.signal.aborted || run.speech !== speech) return;
+      run.speech = null;
+      speech.session.abort();
+      deps.log(`quickqa: read-aloud synthesis failed: ${serializeError(errorValue)}`);
+      sendSpeechError(client, 'quickqaReadAloudFailed');
+    }
+  }
+
   async function handleMessage(client: WebSocketClient, message: unknown): Promise<boolean> {
     if (!isRecord(message)) return false;
     if (message.type === 'quickqa-ask') {
       await handleAsk(client, message);
       return true;
     }
+    if (message.type === 'quickqa-speak') {
+      await handleSpeak(client);
+      return true;
+    }
+    if (message.type === 'quickqa-speak-segment') {
+      handleSpeakSegment(client, message);
+      return true;
+    }
+    if (message.type === 'quickqa-speak-stop') {
+      const run = runs.get(client.id);
+      if (run) stopSpeech(run);
+      return true;
+    }
     if (message.type === 'quickqa-stop') {
       const run = runs.get(client.id);
       if (run?.busy && run.sessionId) {
+        stopSpeech(run);
         run.turnId += 1;
         run.abort?.abort();
         cancelActiveTurn(run);
@@ -817,6 +997,7 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
     if (message.type === 'quickqa-reset') {
       const run = runs.get(client.id);
       if (run) {
+        stopSpeech(run);
         if (run.busy) cancelActiveTurn(run);
         run.abort?.abort();
         runs.delete(client.id);
@@ -830,6 +1011,7 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
     readOptions,
     remoteSettings,
     isVoiceReady: () => isVoiceReady(deps.ctx),
+    isReadAloudReady: () => readAloud.status().ready,
     canAttachImages: () => deps.getSettings().quickqa.allowImages && selectionImageInput(effectiveSelection()),
     saveImage(mediaType, data) {
       if (!deps.getSettings().quickqa.allowImages || !selectionImageInput(effectiveSelection())) {
@@ -846,17 +1028,20 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
     detach(clientId: string) {
       const run = runs.get(clientId);
       if (!run) return;
+      stopSpeech(run);
       if (run.busy) cancelActiveTurn(run);
       run.abort?.abort();
       runs.delete(clientId);
     },
     dispose() {
       for (const run of runs.values()) {
+        stopSpeech(run);
         if (run.busy) cancelActiveTurn(run);
         run.abort?.abort();
       }
       runs.clear();
       images.clear();
+      readAloud.dispose();
     },
   };
 }

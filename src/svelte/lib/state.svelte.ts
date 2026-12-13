@@ -1,6 +1,7 @@
 import { setLocale, t } from './i18n.svelte';
 import { DEFAULT_CUSTOM_PAGE_URL, DEFAULT_ORDER, normalizeOrder, resolveCustomPageUrl } from './pages';
 import { clearQuickQaImage, handleQuickQaMessage, quickQa, quickQaPendingSession, quickQaSyncSettings } from './quickqa.svelte';
+import { handleQuickQaSpeechMessage, quickQaSpeechStop } from './quickqa-speech.svelte';
 import { applySessionToken, retrySessionCookie } from './session-token';
 import {
   DEFAULT_COUNTDOWN_PRESETS,
@@ -40,6 +41,7 @@ export const app: ConsoleState = $state({
   countdown: { enabled: false, presets: [...DEFAULT_COUNTDOWN_PRESETS] },
   quickqa: {
     voiceReady: false,
+    readAloudReady: false,
     defaultWorkspaceId: '',
     defaultWorkspaceTitle: '',
     pinned: [],
@@ -218,6 +220,7 @@ export function applySettings(settings: ConsoleSettings | undefined): void {
     // A disabled setting removes the pending preview so the next question
     // cannot carry an image the Host would reject.
     if (app.quickqa.allowImages !== true) clearQuickQaImage();
+    if (app.quickqa.readAloudReady !== true) quickQaSpeechStop();
     quickQaSyncSettings();
   }
   setWakeLockEnabled(settings.tls?.advanced?.wakeLock === true);
@@ -360,6 +363,12 @@ function handleMessage(message: ServerMessage): void {
     case 'quickqa-pending':
       handleQuickQaMessage(message);
       break;
+    case 'quickqa-speech-plan':
+    case 'quickqa-speech-audio':
+    case 'quickqa-speech-segment':
+    case 'quickqa-speech-error':
+      handleQuickQaSpeechMessage(message);
+      break;
     case 'error':
       toast(message.error || t('serviceError'));
       break;
@@ -381,6 +390,7 @@ export function startLive(): void {
     onClose() {
       setOnline(false);
       failAnswerWaiters();
+      quickQaSpeechStop(false);
     },
   });
   connectLive();
@@ -389,6 +399,7 @@ export function startLive(): void {
 export function stopLive(): void {
   disposeLive();
   failAnswerWaiters();
+  quickQaSpeechStop(false);
 }
 
 /** One shared second tick for the clock; media progress is owned by SeekBar. */

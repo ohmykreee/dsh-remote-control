@@ -125,6 +125,7 @@ def demo_payloads(locale: str = "zh", timer: str = "pomodoro", theme: str = "dar
         "pageEnabled": {"home": True, "sessions": True, "quickqa": True, "music": True, "performance": True},
         "quickqa": {
             "voiceReady": True,
+            "readAloudReady": True,
             "defaultWorkspaceId": "ws-demo",
             "defaultWorkspaceTitle": "演示工作区",
             "pinned": [
@@ -545,7 +546,7 @@ def mock_socket_script(messages: list[dict], locale: str) -> str:
                 '',
                 '#### 第二部分：按钮占位',
                 '',
-                '回答结束后，底部的「继续追问」和「新会话」按钮会重新出现。它们位于聊天卡片的正常布局中，不覆盖最后一段回答；如果内容较长，滚动到底部时最后一行应该完整显示在按钮上方。',
+                '回答结束后，底部的「朗读回答」「继续追问」和「新会话」按钮会重新出现。它们位于聊天卡片的正常布局中，不覆盖最后一段回答；如果内容较长，滚动到底部时最后一行应该完整显示在按钮上方。',
                 '',
                 '| 项目 | 状态 |',
                 '| --- | --- |',
@@ -555,7 +556,7 @@ def mock_socket_script(messages: list[dict], locale: str) -> str:
                 '',
                 '1. 思考中只显示状态',
                 '2. 回答时持续更新',
-                '3. 结束后显示两个按钮',
+                '3. 结束后显示三个按钮',
                 '',
                 '> 这里是一段引用块，用来检查长回答在滚动容器中的排版。',
                 '',

@@ -36,7 +36,7 @@ The console connects to your computer over the LAN and opens in a browser, with 
 |---|---|
 | Home | Check the time, weather and notifications; run a Pomodoro or countdown |
 | Sessions | Check balance, spending and session progress; answer waiting questions |
-| Quick Q&A | Hold to talk, pick a workspace, attach an image and ask follow-ups |
+| Quick Q&A | Hold to talk, pick a workspace, attach an image, read answers aloud and ask follow-ups |
 | Music | View artwork and progress, change tracks, pause and adjust system volume |
 | Performance | Check CPU, memory, GPU, VRAM, clocks and temperatures |
 | Custom page | Keep a web page of your choice inside the console; off by default |
@@ -67,7 +67,7 @@ To install it yourself, follow the **[installation guide](../INSTALLATION.md)**.
 
 The clock, weather, sessions and balance work after installation. Media, volume, system notifications, GPU / temperatures and system location also need a local component built once on your computer. Without it, those items clearly show as unavailable, while CPU and memory still work.
 
-Quick Q&A has one more prerequisite: enable DSH's official **Voice Input** plugin and load its speech model. Phone recording also needs a browser secure context such as HTTPS; the installation guide explains how to set that up.
+Quick Q&A has one more prerequisite: enable DSH's official **Voice Input** plugin and load its speech model. To hear answers, also enable the official **Read Aloud** plugin; without it the read button is simply hidden and everything else keeps working. Phone recording also needs a browser secure context such as HTTPS; the installation guide explains how to set that up.
 
 ## Connection and privacy
 
@@ -92,7 +92,7 @@ The plugin does not upload sessions, notifications or settings to third-party se
 - A player that does not support seeking gets a read-only progress bar. NetEase Cloud Music likes and exact progress require an optional extra setup.
 - NMC covers Chinese cities only; QWeather requires your own JWT credentials.
 - Pomodoro and countdown timers run in the phone browser, so refreshing or closing the page loses the current timer.
-- Quick Q&A depends on the official Voice Input plugin. The microphone and screen wake lock require a browser secure context.
+- Quick Q&A depends on the official Voice Input plugin; reading answers aloud depends on the official Read Aloud plugin. The microphone and screen wake lock require a browser secure context.
 - Without the local component, media, volume, notifications, GPU / temperatures and system location are unavailable. Everything else is unaffected.
 
 Installation, updates, removal and recovery are covered in **[INSTALLATION.md](../INSTALLATION.md)**. Please use the repository Issues for bugs and feature requests.

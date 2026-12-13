@@ -4,6 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import Mic from '@lucide/svelte/icons/mic';
   import Plus from '@lucide/svelte/icons/plus';
+  import Volume2 from '@lucide/svelte/icons/volume-2';
   import MessageCircle from '@lucide/svelte/icons/message-circle';
   import Square from '@lucide/svelte/icons/square';
   import X from '@lucide/svelte/icons/x';
@@ -48,8 +49,10 @@
     transcribeQuickQaWav,
     type QuickQaCapture,
   } from '../quickqa-audio';
+  import { quickQaSpeech, quickQaSpeechStop, quickQaSpeechToggle } from '../quickqa-speech.svelte';
 
   const voiceReady = $derived(app.quickqa?.voiceReady === true);
+  const speechReady = $derived(app.quickqa?.readAloudReady === true);
   const workspaces = $derived(quickQaWorkspaces());
   const selectedWorkspaceId = $derived(quickQa.workspaceId || app.quickqa?.defaultWorkspaceId || '');
   const locked = $derived(Boolean(quickQa.sessionId));
@@ -62,6 +65,7 @@
   const attachButtonClass = 'quickqa-attach-button h-12 rounded-full shadow-none';
   /** The attachment cannot change while recording or while the question is sent. */
   const attachLocked = $derived(phase === 'capturing' || phase === 'transcribing');
+  const speaking = $derived(quickQaSpeech.active);
 
   type MicPermissionState = 'unknown' | 'prompt' | 'granted' | 'denied';
   type StandbyHint = 'idle' | 'canceled' | 'noSpeech' | 'short' | 'noMic';
@@ -105,6 +109,17 @@
     wasActive = active;
   });
 
+  // A reading belongs to one finished answer: a new turn, a reset or a lost
+  // session replaces it, so never let it keep speaking the previous reply.
+  $effect(() => {
+    if (quickQaSpeech.active && (phase !== 'done' || !quickQa.sessionId)) quickQaSpeechStop(false);
+  });
+
+  // Reading belongs to the visible page; leaving it releases the audio output.
+  $effect(() => {
+    if (app.activeKey !== 'quickqa' && quickQaSpeech.active) quickQaSpeechStop();
+  });
+
   $effect(() => {
     const current = phase;
     const contentLength = quickQa.answer.length;
@@ -121,6 +136,7 @@
   onDestroy(() => {
     disposed = true;
     cancelAnimationFrame(scrollFrame);
+    quickQaSpeechStop(false);
     void cancelCapture(false);
   });
 
@@ -555,6 +571,31 @@
 
         {#if phase === 'capturing' || phase === 'done'}
           <div class="quickqa-actions">
+            {#if speechReady}
+              <div class="quickqa-action-item is-side">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  class={cn(
+                    'quickqa-round-action quickqa-read-action size-[56px] rounded-full border-border bg-card/60 text-foreground shadow-none transition-none hover:bg-card/60',
+                    speaking && 'is-speaking',
+                  )}
+                  aria-label={speaking ? t('quickQaStopReading') : t('quickQaReadAloud')}
+                  title={speaking ? t('quickQaStopReading') : t('quickQaReadAloud')}
+                  disabled={phase !== 'done'}
+                  onclick={quickQaSpeechToggle}
+                >
+                  {#if speaking && quickQaSpeech.loading}
+                    <LoaderCircle class="size-[22px] animate-spin" strokeWidth={1.8} />
+                  {:else if speaking}
+                    <Square class="size-[20px]" strokeWidth={2} />
+                  {:else}
+                    <Volume2 class="size-[24px]" strokeWidth={1.8} />
+                  {/if}
+                </Button>
+                <span>{speaking ? t('quickQaStopReading') : t('quickQaReadAloud')}</span>
+              </div>
+            {/if}
             <div class="quickqa-action-item is-follow">
               {#if phase === 'capturing'}
                 <Button
@@ -590,17 +631,17 @@
               </div>
               <span>{phase === 'capturing' ? t('quickQaListening') : t('quickQaFollowUp')}</span>
             </div>
-            <div class="quickqa-action-item">
+            <div class="quickqa-action-item is-side">
               <Button
                 variant="outline"
                 size="icon"
-                class="quickqa-round-action size-[76px] rounded-full border-border bg-card/60 text-foreground shadow-none transition-none hover:bg-card/60"
+                class="quickqa-round-action size-[56px] rounded-full border-border bg-card/60 text-foreground shadow-none transition-none hover:bg-card/60"
                 aria-label={t('quickQaNewSession')}
                 title={t('quickQaNewSession')}
                 disabled={phase === 'capturing'}
                 onclick={resetAll}
               >
-                <Plus class="size-[32px]" strokeWidth={1.8} />
+                <Plus class="size-[24px]" strokeWidth={1.8} />
               </Button>
               <span>{t('quickQaNewSession')}</span>
             </div>
@@ -1114,9 +1155,11 @@
   .quickqa-actions {
     display: flex;
     flex: 0 0 auto;
-    align-items: flex-start;
+    /* The middle button is larger; aligning the columns at the bottom keeps
+       the three round buttons on one line. */
+    align-items: flex-end;
     justify-content: center;
-    gap: 48px;
+    gap: 30px;
     padding-top: 12px;
   }
 
@@ -1136,8 +1179,14 @@
     white-space: nowrap;
   }
 
+  :global(.quickqa-read-action.is-speaking) {
+    border-color: color-mix(in srgb, var(--brand) 45%, var(--border));
+    background: color-mix(in srgb, var(--brand) 12%, var(--card));
+    color: var(--brand);
+  }
+
   @media (max-width: 700px) {
-    .quickqa-actions { gap: 20px; }
+    .quickqa-actions { gap: 16px; }
   }
   .quickqa-text-button {
     border: 0;

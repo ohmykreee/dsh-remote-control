@@ -97,13 +97,17 @@
 | `overview` | 会话、天气、通知、余额、性能、设置聚合 |
 | `clients` | 已连接设备列表；`ip` 是经可信反向代理解析后的显示地址，`userAgent` 原样来自握手 |
 | `sessions` / `notifications` / `account` / `weather` / `media` / `performance` | 完整快照 |
-| `settings` | 设置变化；含 `quickqa` 语音就绪状态，官方语音插件就绪状态变化时也会重推 |
+| `settings` | 设置变化；含 `quickqa` 的语音输入 / 语音朗读就绪状态，两个官方插件就绪状态变化时都会重推 |
 | `token` | 轮换后的访问令牌；按断开操作后的客户端列表逐个发送，`{ type: 'token', token }` |
 | `action-result` | 媒体 / 音量动作结果 |
 | `answer-result` | 远程回答结果 |
 | `quickqa-state` | 阶段 `thinking` / `streaming` / `done` / `error`；可带 `sessionId`、`workspaceId`、`question`、`error`、`empty`、`stopped` |
 | `quickqa-delta` | 可见回答的流式文本片段；思考与工具调用不发；新 attempt 之间以空行分隔 |
 | `quickqa-pending` | 快速问答中的用户问询 / 权限询问；`clear: true` 表示结束 |
+| `quickqa-speech-plan` | 朗读计划：`segments` 段数、`sampleRate`、`dispatchBelowMs`、`voice`、`seq` |
+| `quickqa-speech-audio` | 一段朗读音频的一帧：`pcm` 是 base64 的 16-bit 单声道 PCM，约 200 ms |
+| `quickqa-speech-segment` | 一段合成结束：`index` 是该段序号 |
+| `quickqa-speech-error` | 朗读失败或不可用；`error` 是给用户看的文案 |
 | `error` | 初始化失败、非法 JSON 或处理器异常 |
 | `pong` | 心跳回应 |
 
@@ -118,6 +122,9 @@
 | `quickqa-ask` | `text`；新会话带 `workspaceId`，追问带 `sessionId`；可选 `imageId`（同一问题最多一张） |
 | `quickqa-stop` | 中断当前快速问答轮次，保留会话供追问 / 新会话 |
 | `quickqa-reset` | 放弃当前快速问答会话 |
+| `quickqa-speak` | 开始朗读当前轮次的最终回答 |
+| `quickqa-speak-segment` | 请求朗读计划中的一段：`index` |
+| `quickqa-speak-stop` | 停止当前朗读，不影响会话 |
 | `refresh` | 重发初始快照 |
 | `settings` | 请求设置快照 |
 | `ping` | 心跳 |
@@ -136,6 +143,8 @@
 | performance | 2.5 s | `pageEnabled.performance` |
 | 语音输入就绪状态 | 4 s 检查，变化时重推 `settings` | — |
 
+语音朗读就绪状态由官方 `readAloud.follow()` 订阅驱动，变化时立即重推 `settings`，不参与 4 s 轮询。
+
 连接时 `sendInitial()` 的顺序是 `welcome` → `overview` → 已启用页面的 `media` / `performance` → `clients`。`sendInitial` 内部失败会发 `error`。
 
 ### 语义约定
@@ -144,6 +153,7 @@
 - `answer-question`：`pushQuestions` 关闭时服务端拒绝；只处理正常用户问题，不处理工具审批。
 - `quickqa-delta`：只发可见文本。每次新的 assistant attempt（例如工具调用之后）另起一段（`\n\n`），所以工具调用前的说明会保留在最终回答上方。
 - `quickqa-state.question`：回显本次识别文本，手机聊天卡用它显示用户问题与多轮上下文。
+- `quickqa-speech-*`：一次 `quickqa-speak` 只有一份 plan；手机按 `dispatchBelowMs` 逐段发 `quickqa-speak-segment`，Host 只合成被请求的段。`quickqa-speak-stop` 或新一轮提问会 abort 当前音频流，迟到帧按 run 的当前朗读状态丢弃。
 - `error`：不保证连接关闭；客户端应显示错误并等待下一次快照，不要假设服务端会重连。
 - `settings` 与 `welcome`：前者是后续变更，后者只在连接时发一次；两者都不含 token、证书 / 私钥路径。
 - `settings` / `welcome` / `overview.settings` 里的 `pageThemeColor` 是页面主题色：`#rrggbb` 或空字符串；空字符串表示手机端保持内置配色。保存设置后由 `pushSettings(true)` 下发。

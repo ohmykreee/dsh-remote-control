@@ -65,15 +65,19 @@ export function createRemoteControlService(
   options: RemoteControlOptions = {},
 ): RemoteControlService {
   const state = createServiceState(ctx, options);
+  let hub: HubController | null = null;
   const quickqa: QuickQaService = createQuickQaService({
     ctx,
     getSettings: state.settingsStore.get,
     pending: state.pending,
     log: state.log,
     getLocale: state.effectiveLocale,
+    // A plugin that becomes ready (or stops being ready) changes what the phone
+    // may offer, so publish a fresh settings snapshot instead of waiting for a
+    // reconnect or a periodic poll.
+    onReadAloudChange: () => hub?.pushSettings(true),
   });
 
-  let hub: HubController | null = null;
   const remote: RemoteServer = createRemoteServer(state, quickqa, () => hub?.info() ?? []);
   const snapshots: Snapshots = createSnapshots({
     state,

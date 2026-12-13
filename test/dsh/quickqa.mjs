@@ -25,6 +25,8 @@ const modelSelections = [];
 const permissionCalls = [];
 const resolverCalls = [];
 const transcribeCalls = [];
+const speechPlans = [];
+const speechFrames = [];
 
 // Mirrors the official public `speechController` contract: catalog() reports
 // readiness plus limits, transcribe() accepts canonical base64 WAV.
@@ -187,10 +189,14 @@ const sessionController = {
         type: 'assistant/message',
         seq: 2,
         time: Date.now(),
-        data: {
-          turn,
-          message: { role: 'assistant', content: [{ type: 'text', text: `第 ${turn} 轮回答` }] },
+      data: {
+        turn,
+        message: {
+          id: `message-${turn}`,
+          role: 'assistant',
+          content: [{ type: 'text', text: `第 ${turn} 轮回答` }],
         },
+      },
       },
     };
     yield {
@@ -216,9 +222,40 @@ const sessionController = {
   },
 };
 
+// Mirrors the official public `readAloud` contract: follow() reports readiness
+// and the voice, plan() cuts one finalized assistant message into segments, and
+// synthesize() streams 16-bit PCM frames for one planned segment.
+const readAloud = {
+  async *follow(signal) {
+    yield {
+      state: 'ready',
+      synthesis: { voices: ['voice-a'], voice: 'voice-a', sampleRate: 24_000 },
+    };
+    await new Promise((resolve) => {
+      if (signal.aborted) resolve();
+      else signal.addEventListener('abort', resolve, { once: true });
+    });
+  },
+  async plan(target) {
+    speechPlans.push({ ...target });
+    return {
+      seq: 7,
+      segments: [{ start: 0, end: 4 }, { start: 4, end: 8 }],
+      dispatchBelowMs: 15_000,
+      sampleRate: 24_000,
+      voice: 'voice-a',
+    };
+  },
+  async *synthesize(request) {
+    speechFrames.push({ ...request });
+    yield { pcm: Buffer.from([1, 0, 2, 0]).toString('base64') };
+  },
+};
+
 const ctx = {
   get(name) {
     if (name === 'speechController') return speechController;
+    if (name === 'readAloud') return readAloud;
     if (name === 'modelController') return modelController;
     if (name === 'sessionController') return sessionController;
     if (name === 'workspaces' || name === 'workspaceRegistry') return {
@@ -324,6 +361,8 @@ try {
   const options = optionsRes.json();
   assert.equal(options.ok, true);
   assert.equal(options.voice.ready, true);
+  assert.equal(options.readAloud.ready, true);
+  assert.equal(options.readAloud.voice, 'voice-a');
   assert.equal(options.workspaces.length, 2);
   assert.equal(options.modes.some((mode) => mode.id === 'standard'), true);
   assert.equal(options.permissions.options.some((option) => option.value === 'auto'), true);
@@ -378,9 +417,15 @@ try {
 
   const welcome = await waitFor((message) => message.type === 'welcome');
   assert.equal(welcome.settings.quickqa.voiceReady, true);
+  assert.equal(welcome.settings.quickqa.readAloudReady, true);
   assert.equal(welcome.settings.quickqa.defaultWorkspaceId, 'ws-default');
   assert.equal(welcome.settings.quickqa.pinned.length, 1);
   assert.equal(welcome.settings.quickqa.allowImages, false);
+
+  // Reading without a finished answer is refused with a user-visible message.
+  socket.send(JSON.stringify({ type: 'quickqa-speak' }));
+  const noAnswer = await waitFor((message) => message.type === 'quickqa-speech-error');
+  assert.match(noAnswer.error, /回答|answer/i);
 
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
   const uploadImage = (body = png, type = 'image/png') => fetch(
@@ -435,6 +480,30 @@ try {
     'intermediate prose is forwarded, tool chunks are skipped, and the next attempt starts on a new line',
   );
 
+  // Read aloud plans the finalized assistant message and streams exactly the
+  // segments the phone asks for.
+  socket.send(JSON.stringify({ type: 'quickqa-speak' }));
+  const speechPlan = await waitFor((message) => message.type === 'quickqa-speech-plan');
+  assert.equal(speechPlan.segments, 2);
+  assert.equal(speechPlan.sampleRate, 24_000);
+  assert.equal(speechPlan.voice, 'voice-a');
+  assert.equal(speechPlan.dispatchBelowMs, 15_000);
+  assert.deepEqual(speechPlans[0], { sessionId: 's-quickqa-1', messageId: 'message-1' });
+  socket.send(JSON.stringify({ type: 'quickqa-speak-segment', index: 0 }));
+  const speechAudio = await waitFor((message) => message.type === 'quickqa-speech-audio');
+  assert.equal(Buffer.from(speechAudio.pcm, 'base64').length, 4);
+  const segmentDone = await waitFor((message) => message.type === 'quickqa-speech-segment');
+  assert.equal(segmentDone.index, 0);
+  assert.deepEqual(speechFrames[0], {
+    sessionId: 's-quickqa-1',
+    messageId: 'message-1',
+    seq: 7,
+    voice: 'voice-a',
+    start: 0,
+    end: 4,
+  });
+  socket.send(JSON.stringify({ type: 'quickqa-speak-stop' }));
+
   // Follow-up keeps the same session and advances to the next turn.
   socket.send(JSON.stringify({ type: 'quickqa-ask', text: '再补充一点', sessionId: 's-quickqa-1' }));
   await waitFor((message) => message.type === 'quickqa-state' && message.phase === 'thinking');
@@ -443,6 +512,16 @@ try {
   assert.equal(promptCalls.length, 2);
   assert.equal(promptCalls[1].mode, 'queue');
   assert.deepEqual(promptCalls[1].content, [{ type: 'text', text: '再补充一点' }]);
+
+  // A new turn replaces the message the reader may speak.
+  socket.send(JSON.stringify({ type: 'quickqa-speak' }));
+  await waitFor((message) => message.type === 'quickqa-speech-plan');
+  assert.deepEqual(
+    speechPlans[1],
+    { sessionId: 's-quickqa-1', messageId: 'message-2' },
+    'read aloud follows the newest finalized assistant message',
+  );
+  socket.send(JSON.stringify({ type: 'quickqa-speak-stop' }));
 
   // One uploaded image travels with the next follow-up and is claimed once.
   socket.send(JSON.stringify({

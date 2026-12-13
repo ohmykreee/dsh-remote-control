@@ -10,6 +10,7 @@ import type { DshContext } from '../shared/types.js';
 import { isRecord, type JsonRecord } from '../shared/types.js';
 import { serializeError } from '../shared/util.js';
 import type { QuickQaSettings } from '../settings/index.js';
+import type { ReadAloudView } from './speech.js';
 import { readVoiceStatus } from './voice.js';
 
 export interface QuickQaModelSelection {
@@ -71,6 +72,12 @@ export interface QuickQaOptions {
     ready: boolean;
     providerName: string;
     language: string;
+  };
+  /** Official read-aloud plugin readiness; the phone only offers reading while it is ready. */
+  readAloud: {
+    ready: boolean;
+    phase: ReadAloudView['phase'];
+    voice: string;
   };
   model: QuickQaModelCatalog;
   workspaces: QuickQaWorkspace[];
@@ -355,18 +362,27 @@ function readPermissions(ctx: DshContext, errors: string[]): QuickQaOptions['per
  * Read every live catalog. Results are cached briefly because the settings
  * panel polls while its quickqa section is open.
  */
-export function createQuickQaCatalog(ctx: DshContext): { read(force?: boolean): Promise<QuickQaOptions> } {
-  let cache: Omit<QuickQaOptions, 'voice' | 'updatedAt'> | null = null;
+export function createQuickQaCatalog(
+  ctx: DshContext,
+  readReadAloud: () => ReadAloudView,
+): { read(force?: boolean): Promise<QuickQaOptions> } {
+  let cache: Omit<QuickQaOptions, 'voice' | 'readAloud' | 'updatedAt'> | null = null;
   let cachedAt = 0;
   // Models, workspaces, modes, and presets change rarely; readiness is read
   // fresh on every request so the gate opens as soon as the model is prepared.
   const TTL = 15_000;
 
-  function withVoice(base: Omit<QuickQaOptions, 'voice' | 'updatedAt'>): QuickQaOptions {
+  function withVoice(base: Omit<QuickQaOptions, 'voice' | 'readAloud' | 'updatedAt'>): QuickQaOptions {
     const voice = readVoiceStatus(ctx);
+    const readAloud = readReadAloud();
     return {
       ...base,
       voice: { ready: voice.ready, providerName: voice.providerName, language: voice.language },
+      readAloud: {
+        ready: readAloud.ready,
+        phase: readAloud.phase,
+        voice: readAloud.voice,
+      },
       updatedAt: Date.now(),
     };
   }

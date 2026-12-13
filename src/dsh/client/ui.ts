@@ -83,6 +83,8 @@ export interface StatusRowProps {
   label: string;
   value?: boolean;
   detail?: React.ReactNode;
+  /** Place `detail` beside the label instead of under it, keeping the row on one line. */
+  inline?: boolean;
   okLabel: string;
   badLabel: string;
   pendingLabel: string;
@@ -177,9 +179,17 @@ export function Row({ title, description, anchor, children }: RowProps): React.R
   );
 }
 
-export function StatusRow({ label, value, detail, okLabel, badLabel, pendingLabel }: StatusRowProps): React.ReactElement {
+export function StatusRow({
+  label,
+  value,
+  detail,
+  inline = false,
+  okLabel,
+  badLabel,
+  pendingLabel,
+}: StatusRowProps): React.ReactElement {
   const state = value === true ? 'ok' : value === false ? 'bad' : '';
-  return h('div', { className: 'drc-status-row' },
+  return h('div', { className: `drc-status-row${inline ? ' is-inline' : ''}` },
     h('div', { className: 'drc-status-main' },
       h('span', { className: 'drc-status-label' }, label),
       detail ? h('span', { className: 'drc-status-detail' }, detail) : null,

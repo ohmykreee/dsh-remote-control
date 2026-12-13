@@ -71,6 +71,8 @@ export interface RemoteSettingsPayload {
   /** Quick Q&A workspace choices, voice readiness, and page defaults. */
   quickqa: {
     voiceReady: boolean;
+    /** Whether the official read-aloud plugin can speak an answer. */
+    readAloudReady: boolean;
     defaultWorkspaceId: string;
     defaultWorkspaceTitle: string;
     pinned: Array<{ id: string; title: string; path: string }>;

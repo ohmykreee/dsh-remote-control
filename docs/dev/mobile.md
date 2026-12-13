@@ -47,6 +47,8 @@
 | `session-tree.ts` | 父子会话分组、孤儿 / 环路兜底 |
 | `quickqa.svelte.ts` | 快速问答阶段、选区、流式回答、问询浮层 |
 | `quickqa-audio.ts` | 默认麦克风采集、电平、16 kHz 单声道 PCM16 WAV、上传转写 |
+| `quickqa-speech.svelte.ts` | 回答朗读状态、分段预取、`quickqa-speech-*` 帧处理 |
+| `quickqa-speech-player.ts` | Web Audio 顺序播放 Host 流式下发的 PCM |
 | `quickqa-image.ts` | 剪贴板 / 媒体选择器 / 伴侣截图、MIME 归一化、上传、预览 URL |
 | `image-zoom.ts` | `photoswipe` 灯箱 |
 | `pomodoro.svelte.ts` / `countdown.svelte.ts` | 各自的计时状态机；共用 `timer-engine.ts` 与 `timer-alarm.svelte.ts` |
@@ -132,6 +134,8 @@ Host 的 CSP 决定了哪些资源能加载：
 页面结构、阶段机、附件与伴侣桥接见 [`quickqa.md`](quickqa.md)。这里只强调与手机端结构相关的规则：
 
 - 麦克风只使用默认输入设备；录音转 16 kHz 单声道 PCM16 WAV 后上传。
+- 回答完成后是「朗读回答（小） / 继续追问（大） / 新会话（小）」；`readAloudReady !== true` 时不渲染朗读按钮。
+- 朗读在点按手势里创建 `AudioContext`，Host 按段下发 PCM；播放缓冲低于计划里的 `dispatchBelowMs` 才请求下一段。离开页面、开始新一轮、收到朗读未就绪的设置、或 socket 断开，都会停止播放并释放音频输出。
 - 图片只在浏览器内存里，转写成功后才上传；Host 返回 409 / 413 / 415 时分别按不允许 / 过大 / 格式不支持提示。
 - 任何 `quickqa-state` 的 `error` 都会清空当前会话并退回初始页；不要加“重试”按钮，下一次按住麦克风就是新会话。
 - 伴侣桥接只属于手机端；相关文案只进手机端字典。

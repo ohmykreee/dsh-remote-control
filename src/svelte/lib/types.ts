@@ -40,6 +40,8 @@ export interface ConsoleSettings {
 /** Quick Q&A configuration pushed with the settings snapshot. */
 export interface QuickQaSettings {
   voiceReady?: boolean;
+  /** Whether the official read-aloud plugin is ready; the page hides the action otherwise. */
+  readAloudReady?: boolean;
   defaultWorkspaceId?: string;
   defaultWorkspaceTitle?: string;
   pinned?: Array<{ id: string; title: string; path: string }>;
@@ -343,7 +345,10 @@ export type ClientMessage =
   | { type: 'answer-question'; sessionId: string; requestId: string; answers: QuestionAnswerItem[] }
   | { type: 'quickqa-ask'; text: string; workspaceId?: string; sessionId?: string; imageId?: string }
   | { type: 'quickqa-stop' }
-  | { type: 'quickqa-reset' };
+  | { type: 'quickqa-reset' }
+  | { type: 'quickqa-speak' }
+  | { type: 'quickqa-speak-segment'; index: number }
+  | { type: 'quickqa-speak-stop' };
 
 /** Phase of one quick Q&A turn, as pushed by the Host. */
 export type QuickQaPhase = 'idle' | 'capturing' | 'transcribing' | 'thinking' | 'streaming' | 'done' | 'error';
@@ -378,6 +383,19 @@ export type ServerMessage =
       error?: string;
     }
   | { type: 'quickqa-delta'; text?: string }
+  | {
+      type: 'quickqa-speech-plan';
+      sessionId?: string;
+      seq?: number;
+      sampleRate?: number;
+      voice?: string;
+      dispatchBelowMs?: number;
+      /** Number of planned segments in reading order. */
+      segments?: number;
+    }
+  | { type: 'quickqa-speech-audio'; pcm?: string }
+  | { type: 'quickqa-speech-segment'; index?: number }
+  | { type: 'quickqa-speech-error'; error?: string }
   | {
       type: 'quickqa-pending';
       clear?: boolean;
