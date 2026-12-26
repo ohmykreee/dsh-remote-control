@@ -1,6 +1,7 @@
 {
   "name": "@ohmykreee/dsh-remote-control",
   "version": "1.1.7",
+  "packageManager": "pnpm@12.31.0",
   "description": "A touch-first LAN console for DeepSeek Harness built with Svelte 5, shadcn-svelte, and Lucide icons.",
   "license": "MIT",
   "type": "module",
@@ -99,11 +100,11 @@
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-api-workspace-controller": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-experimental-api-speech-to-text": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-experimental-speech-to-text": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-read-aloud": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-api-workspace-controller": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-experimental-api-speech-to-text": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-experimental-speech-to-text": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-read-aloud": "0.3.0-rc.5",
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/noto-sans-sc": "^5.3.1",

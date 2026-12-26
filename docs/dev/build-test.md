@@ -20,7 +20,7 @@ pnpm build:rust  # 可选：原生探针
 
 ## DSH 公开类型依赖
 
-`devDependencies` 里固定了五个只用于 `import type` 的 DSH 包（`0.3.0-rc.2`）：`@deepseek-ai/dsh-api-session-controller`、`@deepseek-ai/dsh-api-workspace-controller`、`@deepseek-ai/dsh-experimental-api-speech-to-text`、`@deepseek-ai/dsh-experimental-speech-to-text`、`@deepseek-ai/dsh-read-aloud`。
+`devDependencies` 里固定了五个只用于 `import type` 的 DSH 包（`0.3.0-rc.5`）：`@deepseek-ai/dsh-api-session-controller`、`@deepseek-ai/dsh-api-workspace-controller`、`@deepseek-ai/dsh-experimental-api-speech-to-text`、`@deepseek-ai/dsh-experimental-speech-to-text`、`@deepseek-ai/dsh-read-aloud`。
 
 - 它们只用于类型检查；编译后不会出现在 `index.js` / `lib/` 里，运行时也不安装。
 - `tsc` 不下载任何包；`pnpm install` 会从 npm 安装这些 devDependencies。CI 不需要安装 DSH Desktop，但需要能访问 registry（或命中 pnpm store）；跳过 devDependencies 安装时，类型检查会因为找不到模块而失败。
@@ -117,7 +117,7 @@ pnpm shot -- --timer countdown --out .mock-web/countdown.png
 
 `.github/workflows/checks.yml`：单个 Ubuntu job，分支推送、手动触发、以及被 `draft-release.yml` 与 `publish-npm.yml` 通过 `workflow_call` 复用时都跑同一套检查。
 
-- 固定 Node `26.14.0`、pnpm `12.8.1`、Rust `1.99.1`（含 rustfmt）；
+- 固定 Node `26.14.0`、pnpm `12.31.0`、Rust `1.99.1`（含 rustfmt）；
 - 缓存 cargo registry（key 为 `src/rust/Cargo.lock` 哈希）；
 - 步骤顺序：`pnpm ci` → `pnpm check` → `pnpm build` → `cargo fmt --all -- --check` → `cargo check --all-targets` → `node scripts/build-rust.mjs` → `pnpm test` → `pnpm test:unit` → `cargo test --all-targets`；
 - `push` 只监听分支（`branches: ['**']`），标签由发布流程负责，避免同一个标签把门禁跑两遍；
