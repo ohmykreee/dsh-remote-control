@@ -85,6 +85,10 @@ export function createArchiveTracker(
       case 'archived':
         replace(frame.archivedSessionIds);
         break;
+      case 'environment':
+      case 'environmentRemoved':
+        // Workspace directories are unrelated to archived-session membership.
+        break;
       default:
         // Workspace membership, order, and pins do not affect archive state.
         break;

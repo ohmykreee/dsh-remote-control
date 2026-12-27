@@ -12,6 +12,11 @@ import { serializeError } from '../shared/util.js';
 import type { QuickQaSettings } from '../settings/index.js';
 import type { ReadAloudView } from './speech.js';
 import { readVoiceStatus } from './voice.js';
+import {
+  workspaceMainDirectory,
+  type WorkspaceRegistryService,
+  type WorkspaceLike,
+} from './workspaces.js';
 
 export interface QuickQaModelSelection {
   provider: string;
@@ -96,12 +101,6 @@ interface AgentPresetLike {
   description?: string;
   broken?: string;
   isDefault?: boolean;
-}
-
-interface WorkspaceLike {
-  id?: string | number;
-  title?: string;
-  path?: string;
 }
 
 interface ModelInfoLike {
@@ -292,16 +291,17 @@ async function readModelCatalog(ctx: DshContext, errors: string[]): Promise<Quic
 
 function readWorkspaces(ctx: DshContext, errors: string[]): QuickQaWorkspace[] {
   try {
-    const registry = ctx.get?.('workspaceRegistry') as { list?(): WorkspaceLike[] } | undefined;
+    const registry = ctx.get?.('workspaceRegistry') as WorkspaceRegistryService | undefined;
     const list = registry?.list?.() ?? [];
     const workspaces: QuickQaWorkspace[] = [];
     for (const entry of list) {
       const id = text(entry.id, 300);
       if (!id) continue;
+      const directory = workspaceMainDirectory(registry, entry);
       workspaces.push({
         id,
-        title: text(entry.title, 200) || text(entry.path, 400) || id,
-        path: text(entry.path, 1000),
+        title: text(entry.title, 200) || text(directory, 400) || id,
+        path: text(directory, 1000),
       });
     }
     return workspaces;

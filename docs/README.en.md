@@ -8,7 +8,7 @@
   <p><strong>A small companion display for DSH, right beside your computer</strong></p>
 
   <p>
-    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/DSH_Plugin_for-_0.3.0--rc.5-4D6BFE?style=flat&logo=deepseek&logoColor=white" alt="DeepSeek Harness Plugin for 0.3.0-rc.5"></a>
+    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/DSH_Plugin_for-_0.4.0--rc.1-4D6BFE?style=flat&logo=deepseek&logoColor=white" alt="DeepSeek Harness Plugin for 0.4.0-rc.1"></a>
     <a href="https://github.com/ohmykreee/dsh-remote-control/actions/workflows/checks.yml"><img src="https://github.com/ohmykreee/dsh-remote-control/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
     <a href="https://www.npmjs.com/package/@ohmykreee/dsh-remote-control"><img src="https://img.shields.io/npm/v/@ohmykreee/dsh-remote-control?style=flat&color=4D6BFE" alt="npm"></a>
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-4D6BFE?style=flat" alt="Windows / Linux / macOS">
@@ -61,7 +61,7 @@ You can ask a DSH agent to install it. Start a new session and send:
 
 To install it yourself, follow the **[installation guide](../INSTALLATION.md)**. Then:
 
-1. Restart DSH and open **Remote control → Connection** in the sidebar.
+1. Restart DSH and open **Remote control → Connection** in the sidebar. The same settings page is also available under **Plugins → Remote control → Settings**.
 2. Connect your phone and computer to the same LAN, then scan the QR code.
 3. Open the console in your phone browser. Add it to your home screen if you like; landscape is the best fit.
 

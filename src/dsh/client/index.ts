@@ -13,8 +13,24 @@ import { DICTS, NS, configureLocale, en, translate, zh } from './i18n.js';
 import { PanelIcon } from './icons.js';
 import { RemotePanel } from './panel.js';
 import type { ClientContext, ThemeSnapshot } from './types.js';
+import { h } from './ui.js';
+import type { ReactElement } from 'react';
 
 const PANEL_ID = 'remote-control';
+const PACKAGE_NAME = '@ohmykreee/dsh-remote-control';
+
+interface BundleSettingsProps {
+  subject?: {
+    kind?: string;
+    pkg?: { name?: string };
+  };
+}
+
+/** Show the existing sidebar settings page in this bundle's Plugins detail tab. */
+function BundleSettings({ subject }: BundleSettingsProps): ReactElement | null {
+  if (subject?.kind !== 'bundle' || subject.pkg?.name !== PACKAGE_NAME) return null;
+  return h(RemotePanel);
+}
 
 export const inject: string[] = ['slots', 'locale', 'theme'];
 
@@ -90,6 +106,14 @@ export function apply(ctx: ClientContext): void {
     () => ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, RemotePanel)),
     'dsh-remote-control: settings panel',
   );
+  ctx.effect(
+    () => ctx.slots.inject('plugins.bundle.settings', () => ctx.slots.register({
+      name: 'plugins.bundle.settings',
+      id: PANEL_ID,
+      order: 30,
+    }, BundleSettings)),
+    'dsh-remote-control: plugin bundle settings',
+  );
 }
 
-export const __test = { zh, en, PanelIcon, RemotePanel };
+export const __test = { zh, en, PanelIcon, RemotePanel, BundleSettings };

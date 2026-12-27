@@ -7,10 +7,8 @@ import type { PluginLocale } from '../settings/index.js';
 import { basename, finiteNumber, serializeError } from '../shared/util.js';
 import type { ArchiveTracker } from './archive.js';
 import type {
-  SessionProjectionsRequest,
-  SessionProjectionsValue,
-  SessionState,
-  SessionStateRequest,
+  SessionListRequest,
+  SessionListValue,
 } from '@deepseek-ai/dsh-api-session-controller/types';
 
 /** Console status of one session row, ranked in this order. */
@@ -128,9 +126,9 @@ interface SessionLike {
   header?: { cwd?: string; createdAt?: number; origin?: string; parentSession?: string };
 }
 
-/** Minimal `sessions` service: only the list projection is used. */
+/** Minimal `sessions` service: only live Session logs are read directly. */
 interface SessionService {
-  list?(): SessionLike[];
+  get?(id: string): SessionLike | undefined;
 }
 
 /** Minimal agent shape used to attach a replayed question to its live Agent. */
@@ -140,7 +138,6 @@ interface AgentLike {
 
 /** Minimal `agents` service. */
 interface AgentService {
-  list?(): AgentLike[];
   get?(id: string): AgentLike | undefined;
   currentInitiator?(): AgentLike | undefined;
   turnBoundaryOf?(session: SessionLike): {
@@ -149,10 +146,16 @@ interface AgentService {
   } | null | undefined;
 }
 
-/** Minimal `sessionController` service: passive state and projection reads. */
+/** Minimal `sessionController` service: cold-safe Session list reads. */
 interface SessionControllerService {
-  state?(request: SessionStateRequest, signal: AbortSignal): Promise<SessionState>;
-  projections?(request: SessionProjectionsRequest, signal: AbortSignal): Promise<SessionProjectionsValue>;
+  list?(request: SessionListRequest, signal: AbortSignal): Promise<SessionListValue>;
+}
+
+/** Identity fields used to apply the archive filter to one listed Session. */
+interface SessionLineage {
+  id: string;
+  origin?: string;
+  parentId: string;
 }
 
 /** Minimal `sessionTitle` service. */
@@ -746,86 +749,35 @@ export function createPendingTracker(ctx: DshContext, options: PendingTrackerOpt
   };
 }
 
-/**
- * Read one passive state sample per live Session through the public
- * `sessionController` service. Missing samples keep that row's state unknown
- * instead of failing the whole list.
- */
-async function readSessionStates(
-  ctx: DshContext,
-  sessions: readonly SessionLike[],
-): Promise<Map<string, SessionState>> {
-  const states = new Map<string, SessionState>();
-  const controller = ctx.get?.('sessionController') as SessionControllerService | undefined;
-  if (!controller?.state) return states;
-  const signal = AbortSignal.timeout(5_000);
-  await Promise.all(sessions.map(async (session) => {
-    const id = String(session.id);
-    try {
-      const state = await controller.state!({ sessionId: id as SessionStateRequest['sessionId'] }, signal);
-      if (state && typeof state === 'object') states.set(id, state);
-    } catch {
-      /* a Session that detached mid-read has no authoritative state */
-    }
-  }));
-  return states;
+/** Read the accepted title from the list row's summary projections. */
+function listedTitle(summary: SessionListValue['items'][number]): string {
+  const values: unknown = summary.projections?.values;
+  if (!isRecord(values)) return '';
+  return asText(values.title).trim();
 }
 
 /**
- * Whether DSH hides a live session from its grouping surfaces. A direct archive
+ * Whether DSH hides a session from its grouping surfaces. A direct archive
  * entry hides the session; a subagent stays with its archived ancestor, while a
  * fork of an archived session is an independent conversation and stays visible.
  */
 function hiddenByArchive(
-  session: SessionLike,
-  liveById: ReadonlyMap<string, SessionLike>,
+  row: SessionLineage,
+  rowsById: ReadonlyMap<string, SessionLineage>,
   archived: ReadonlySet<string>,
 ): boolean {
-  let current: SessionLike | undefined = session;
+  let current: SessionLineage | undefined = row;
   const visited = new Set<string>();
   while (current) {
-    const id = String(current.id);
-    if (archived.has(id)) return true;
-    if (visited.has(id)) return false;
-    visited.add(id);
-    if (current.header?.origin !== 'subagent') return false;
-    const parentId = current.header.parentSession ? String(current.header.parentSession) : '';
-    if (!parentId) return false;
-    if (archived.has(parentId)) return true;
-    current = liveById.get(parentId);
+    if (archived.has(current.id)) return true;
+    if (visited.has(current.id)) return false;
+    visited.add(current.id);
+    if (current.origin !== 'subagent') return false;
+    if (!current.parentId) return false;
+    if (archived.has(current.parentId)) return true;
+    current = rowsById.get(current.parentId);
   }
   return false;
-}
-
-/**
- * Read the public `sessionListMetadata.blank` projection for live Sessions.
- * DSH hides a Session that never opened a turn; the console mirrors that and
- * leaves every other row visible. A Session with no events yet is blank without
- * a projection read, so a fresh `/new` row disappears on the next push.
- */
-async function readBlankSessions(
-  ctx: DshContext,
-  sessions: readonly SessionLike[],
-): Promise<Set<string>> {
-  const blank = new Set<string>();
-  const controller = ctx.get?.('sessionController') as SessionControllerService | undefined;
-  const signal = AbortSignal.timeout(5_000);
-  await Promise.all(sessions.map(async (session) => {
-    const id = String(session.id);
-    const seq = Number(session.seq);
-    if (Number.isFinite(seq) && seq <= 0) {
-      blank.add(id);
-      return;
-    }
-    if (!controller?.projections) return;
-    try {
-      const value = await controller.projections({ sessionId: id as SessionProjectionsRequest['sessionId'] }, signal);
-      if (value?.values.sessionListMetadata?.blank === true) blank.add(id);
-    } catch {
-      /* unknown blankness keeps the row visible; the next push retries */
-    }
-  }));
-  return blank;
 }
 
 /** Timeout for the first archive baseline before a session-list build proceeds. */
@@ -837,38 +789,45 @@ export async function collectSessions(
   getLocale?: () => PluginLocale,
   archives?: ArchiveTracker | null,
 ): Promise<SessionSummary[]> {
-  const sessionService = ctx.get?.('sessions') as SessionService | undefined;
-  const liveSessions = sessionService?.list?.() ?? [];
-  const archived = archives
-    ? await archives.read(ARCHIVE_BASELINE_TIMEOUT_MS)
-    : new Set<string>();
-  const liveById = new Map<string, SessionLike>(
-    liveSessions.map((session): [string, SessionLike] => [String(session.id), session]),
-  );
-  const candidates = liveSessions.filter((session) => !hiddenByArchive(session, liveById, archived));
-  const [sessionStates, blank] = await Promise.all([
-    readSessionStates(ctx, candidates),
-    readBlankSessions(ctx, candidates),
+  const controller = ctx.get?.('sessionController') as SessionControllerService | undefined;
+  if (!controller?.list) return [];
+  const signal = AbortSignal.timeout(5_000);
+  const [listResult, archived] = await Promise.all([
+    controller.list({}, signal),
+    archives ? archives.read(ARCHIVE_BASELINE_TIMEOUT_MS) : Promise.resolve(new Set<string>()),
   ]);
-  const sessions = candidates.filter((session) => !blank.has(String(session.id)));
+  const listed = Array.isArray(listResult?.items) ? listResult.items : [];
+  const lineageById = new Map<string, SessionLineage>();
+  for (const entry of listed) {
+    const id = String(entry.sessionId);
+    lineageById.set(id, {
+      id,
+      ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+      parentId: entry.parentSessionId ? String(entry.parentSessionId) : '',
+    });
+  }
+  const candidates = listed.filter((entry) => {
+    if (entry.blank === true) return false;
+    const lineage = lineageById.get(String(entry.sessionId));
+    return !lineage || !hiddenByArchive(lineage, lineageById, archived);
+  });
+  const sessionService = ctx.get?.('sessions') as SessionService | undefined;
   const agents = ctx.get?.('agents') as AgentService | undefined;
   const locale: PluginLocale = getLocale?.() ?? 'zh';
-  const agentList = agents?.list?.() ?? [];
-  const agentById = new Map<string, AgentLike>(
-    agentList.map((agent): [string, AgentLike] => [String(agent.id), agent]),
-  );
   const titleService = ctx.get?.('sessionTitle') as SessionTitleService | undefined;
   const now = Date.now();
   const result: SessionSummary[] = [];
 
-  for (const session of sessions) {
-    const id = String(session.id);
-    const sessionState = sessionStates.get(id);
-    const isRunning = sessionState?.running === true;
-    const agent = agentById.get(id) || agents?.get?.(id);
-    const events = recentEvents(session);
+  for (const listedSession of candidates) {
+    const id = String(listedSession.sessionId);
+    const live = sessionService?.get?.(id);
+    const isRunning = listedSession.running === true;
+    const agent = agents?.get?.(id);
+    const events = live ? recentEvents(live) : [];
     const lastEvent = events.length > 0 ? events[events.length - 1] : null;
-    const lastActiveAt: number = finiteNumber(lastEvent?.time, null) ?? finiteNumber(session.header?.createdAt, now) ?? now;
+    const updatedAt = finiteNumber(listedSession.updatedAt, null);
+    const lastEventAt = finiteNumber(lastEvent?.time, null);
+    const lastActiveAt = Math.max(updatedAt ?? 0, lastEventAt ?? 0) || now;
     const wait = findAnswerWait(events, locale);
     pendingTracker?.pruneContinued(id, wait.settledCallIds);
     const tracked = pendingTracker?.snapshot(id) ?? [];
@@ -882,11 +841,13 @@ export async function collectSessions(
     }
     const pending = tracked.length > 0 ? tracked : fallbackPending ? [fallbackPending] : [];
 
-    let title = '';
-    try {
-      title = titleService?.get?.(session)?.title || '';
-    } catch {
-      /* title projection may not be ready */
+    let title = listedTitle(listedSession);
+    if (!title && live) {
+      try {
+        title = titleService?.get?.(live)?.title || '';
+      } catch {
+        /* title projection may not be ready */
+      }
     }
     let preview = '';
     for (let i = events.length - 1; i >= 0; i -= 1) {
@@ -911,7 +872,7 @@ export async function collectSessions(
         }
       }
     }
-    const cwd = session.header?.cwd || '';
+    const cwd = listedSession.cwd || live?.header?.cwd || '';
     if (!title) title = basename(cwd) || hostMessage(locale, 'newSession');
 
     let lastTurnStart: SessionEvent | null = null;
@@ -924,14 +885,16 @@ export async function collectSessions(
     // Prefer the DSH projection's open-turn marker; fall back to the recent
     // event window so the console can show a live elapsed time while running.
     let runningSince: number | null = null;
-    try {
-      const boundary = agents?.turnBoundaryOf?.(session);
-      const openSeq = finiteNumber(boundary?.openTurnStartSeq, null);
-      if (openSeq !== null) {
-        runningSince = finiteNumber(session.eventAt?.(openSeq)?.time, null);
+    if (live) {
+      try {
+        const boundary = agents?.turnBoundaryOf?.(live);
+        const openSeq = finiteNumber(boundary?.openTurnStartSeq, null);
+        if (openSeq !== null) {
+          runningSince = finiteNumber(live.eventAt?.(openSeq)?.time, null);
+        }
+      } catch {
+        /* boundary projection may not be available */
       }
-    } catch {
-      /* boundary projection may not be available */
     }
     if (runningSince === null && isRunning && lastTurnStart) {
       runningSince = finiteNumber(lastTurnStart.time, null);
@@ -946,10 +909,12 @@ export async function collectSessions(
       : null;
 
     let turn = 0;
-    try {
-      turn = finiteNumber(agents?.turnBoundaryOf?.(session)?.lastTurn, 0) ?? 0;
-    } catch {
-      /* turn projection may not exist in a minimal composition */
+    if (live) {
+      try {
+        turn = finiteNumber(agents?.turnBoundaryOf?.(live)?.lastTurn, 0) ?? 0;
+      } catch {
+        /* turn projection may not exist in a minimal composition */
+      }
     }
 
     const isQuestion = pending.length > 0;
@@ -967,11 +932,11 @@ export async function collectSessions(
       preview: String(preview).slice(0, 180),
       cwd: basename(cwd) || '',
       cwdPath: cwd,
-      createdAt: finiteNumber(session.header?.createdAt, now) ?? now,
+      createdAt: finiteNumber(live?.header?.createdAt, null) ?? updatedAt ?? now,
       lastActiveAt,
       turn,
       status,
-      agentStatus: isRunning ? 'running' : sessionState?.active === true ? 'idle' : 'inactive',
+      agentStatus: isRunning ? 'running' : listedSession.agentAvailable === true ? 'idle' : 'inactive',
       runningSince,
       error: errorMessage,
       pending: primaryPending
@@ -987,8 +952,8 @@ export async function collectSessions(
             answerable: primaryPending.answerable === true,
           }
         : null,
-      isSubagent: session.header?.origin === 'subagent',
-      parentId: session.header?.parentSession ? String(session.header.parentSession) : '',
+      isSubagent: listedSession.origin === 'subagent',
+      parentId: listedSession.parentSessionId ? String(listedSession.parentSessionId) : '',
     });
   }
 

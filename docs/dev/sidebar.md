@@ -10,8 +10,10 @@
 - 入口 `index.ts` 注入 `slots` / `locale` / `theme`，注册：
   - `sidebar.panellist` 的图标入口（`PanelIcon`）；
   - `main` 面板（`RemotePanel`）；
+  - `plugins.bundle.settings` 的组合包设置区：DSH 插件列表 → 本插件 → **设置** 标签页复用同一个 `RemotePanel`，其他组合包返回空；
   - 三份字典（`ctx.locale.register`）。
 - 语言与主题同步都在 `apply()` 的 `ctx.effect()` 里：`POST /api/locale`、`POST /api/theme`；卸载时反注册。
+- DSH 0.4 起 `ctx.on()` / `ctx.once()` 的第三个参数只接受 `EventOptions` 对象；主题监听不需要前置，继续省略该参数。
 - `api.ts` 是环回 API 封装；`types.ts` 是线格式；`logic.ts` 是纯函数（草稿合并、保存补丁、页面顺序、模型选择）；`styles.ts` 是全部 CSS；`sections/` 是九个设置节。
 
 ## 面板状态机

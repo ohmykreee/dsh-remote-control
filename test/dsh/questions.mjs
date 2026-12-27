@@ -71,6 +71,30 @@ const continuedEvents = [
 
 const agent = { id: sessionId };
 const continuedAgent = { id: continuedId };
+const listedSessions = [
+  {
+    sessionId,
+    updatedAt: now - 1000,
+    running: true,
+    blank: false,
+    agentAvailable: true,
+    cwd: 'D:\\demo',
+    projections: { kind: 'sequenced', asOfSeq: events[events.length - 1].seq, values: { title: '演示会话' } },
+  },
+  {
+    sessionId: continuedId,
+    updatedAt: now - 2000,
+    running: true,
+    blank: false,
+    agentAvailable: true,
+    cwd: 'D:\\demo',
+    projections: {
+      kind: 'sequenced',
+      asOfSeq: continuedEvents[continuedEvents.length - 1].seq,
+      values: { title: '继续会话' },
+    },
+  },
+];
 const handlers = new Map();
 const handlerOptions = new Map();
 const serviceCalls = [];
@@ -79,30 +103,35 @@ const ctx = {
   get(name) {
     if (name === 'sessions') {
       return {
-        list: () => [
-          {
-            id: sessionId,
-            seq: events[events.length - 1].seq,
-            snapshotEvents(from) {
-              return events.filter((event) => event.seq >= from);
-            },
-            eventAt(seq) {
-              return events.find((event) => event.seq === seq);
-            },
-            header: { cwd: 'D:\\demo', createdAt: now - 60_000 },
-          },
-          {
-            id: continuedId,
-            seq: continuedEvents[continuedEvents.length - 1].seq,
-            snapshotEvents(from) {
-              return continuedEvents.filter((event) => event.seq >= from);
-            },
-            eventAt(seq) {
-              return continuedEvents.find((event) => event.seq === seq);
-            },
-            header: { cwd: 'D:\\demo', createdAt: now - 120_000 },
-          },
-        ],
+        get: (id) => {
+          if (id === sessionId) {
+            return {
+              id: sessionId,
+              seq: events[events.length - 1].seq,
+              snapshotEvents(from) {
+                return events.filter((event) => event.seq >= from);
+              },
+              eventAt(seq) {
+                return events.find((event) => event.seq === seq);
+              },
+              header: { cwd: 'D:\\demo', createdAt: now - 60_000 },
+            };
+          }
+          if (id === continuedId) {
+            return {
+              id: continuedId,
+              seq: continuedEvents[continuedEvents.length - 1].seq,
+              snapshotEvents(from) {
+                return continuedEvents.filter((event) => event.seq >= from);
+              },
+              eventAt(seq) {
+                return continuedEvents.find((event) => event.seq === seq);
+              },
+              header: { cwd: 'D:\\demo', createdAt: now - 120_000 },
+            };
+          }
+          return undefined;
+        },
       };
     }
     if (name === 'agents') {
@@ -115,15 +144,7 @@ const ctx = {
     }
     if (name === 'sessionController') {
       return {
-        state: async (request) => ({
-          active: true,
-          running: request.sessionId === sessionId || request.sessionId === continuedId,
-        }),
-      };
-    }
-    if (name === 'sessionTitle') {
-      return {
-        get: (session) => ({ title: session.id === continuedId ? '继续会话' : '演示会话' }),
+        list: async () => ({ items: listedSessions }),
       };
     }
     if (name === 'userQuestions') {

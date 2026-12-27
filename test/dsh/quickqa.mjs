@@ -10,9 +10,13 @@ process.env.DSH_REMOTE_CONTROL_PORT = '0';
 const { createRemoteControlService } = await import('../../lib/service.js');
 
 const workspaces = [
-  { id: 'ws-default', title: '默认工作区', path: 'D:\\demo\\default' },
-  { id: 'ws-pin', title: '置顶工作区', path: 'D:\\demo\\pin' },
+  { id: 'ws-default', title: '默认工作区', defaultEnvironmentId: 'env-default' },
+  { id: 'ws-pin', title: '置顶工作区', defaultEnvironmentId: 'env-pin' },
 ];
+const workspaceDirectories = new Map([
+  ['env-default', 'D:\\demo\\default'],
+  ['env-pin', 'D:\\demo\\pin'],
+]);
 let voicePhase = 'standby';
 let lastTurn = 0;
 let sessionSerial = 0;
@@ -78,6 +82,9 @@ const modelController = {
 };
 
 const sessionController = {
+  async list() {
+    return { items: [] };
+  },
   async create(request) {
     createCalls.push(request);
     sessionSerial += 1;
@@ -261,6 +268,9 @@ const ctx = {
     if (name === 'workspaces' || name === 'workspaceRegistry') return {
       list: () => workspaces,
       get: (id) => workspaces.find((workspace) => workspace.id === id),
+      environments: {
+        mainDirectory: (id) => workspaceDirectories.get(id),
+      },
     };
     if (name === 'agents') {
       return {
@@ -364,6 +374,11 @@ try {
   assert.equal(options.readAloud.ready, true);
   assert.equal(options.readAloud.voice, 'voice-a');
   assert.equal(options.workspaces.length, 2);
+  assert.equal(
+    options.workspaces.find((workspace) => workspace.id === 'ws-default')?.path,
+    'D:\\demo\\default',
+    'workspace path comes from the default environment main directory',
+  );
   assert.equal(options.modes.some((mode) => mode.id === 'standard'), true);
   assert.equal(options.permissions.options.some((option) => option.value === 'auto'), true);
   assert.equal(options.settings.defaultWorkspaceId, 'ws-default');
@@ -420,6 +435,7 @@ try {
   assert.equal(welcome.settings.quickqa.readAloudReady, true);
   assert.equal(welcome.settings.quickqa.defaultWorkspaceId, 'ws-default');
   assert.equal(welcome.settings.quickqa.pinned.length, 1);
+  assert.equal(welcome.settings.quickqa.pinned[0].path, 'D:\\demo\\pin');
   assert.equal(welcome.settings.quickqa.allowImages, false);
 
   // Reading without a finished answer is refused with a user-visible message.

@@ -41,7 +41,7 @@ export interface DshContext {
   on?: (
     event: string,
     handler: DshEventHandler,
-    options?: DshEventListenerOptions | boolean,
+    options?: DshEventListenerOptions,
   ) => (() => void) | void;
   effect?: (fn: () => (() => void) | void, label?: string) => unknown;
 }
@@ -438,4 +438,3 @@ export interface WeatherService {
   refreshLocation(): void;
   status(): WeatherStatus;
 }
-

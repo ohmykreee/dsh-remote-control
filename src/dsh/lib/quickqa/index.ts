@@ -43,6 +43,10 @@ import {
 } from './image.js';
 import { createReadAloudBridge } from './speech.js';
 import { isVoiceReady, transcribeAudio } from './voice.js';
+import {
+  workspaceMainDirectory,
+  type WorkspaceRegistryService,
+} from './workspaces.js';
 
 export interface QuickQaServiceOptions {
   ctx: DshContext;
@@ -85,17 +89,6 @@ interface SessionsService {
 
 interface PermissionPresetsService {
   set?(session: SessionLike, name: string): void;
-}
-
-interface WorkspaceLike {
-  id?: string | number;
-  title?: string;
-  path?: string;
-}
-
-interface WorkspaceRegistryService {
-  get?(id: string): WorkspaceLike | undefined;
-  list?(): WorkspaceLike[];
 }
 
 interface SessionControllerService {
@@ -321,7 +314,12 @@ export function createQuickQaService(deps: QuickQaServiceOptions): QuickQaServic
       try {
         const entry = registry?.get?.(id);
         if (!entry) return null;
-        return { id, title: safeString(entry.title, 200) || safeString(entry.path, 400) || id, path: safeString(entry.path, 1000) };
+        const directory = workspaceMainDirectory(registry, entry);
+        return {
+          id,
+          title: safeString(entry.title, 200) || safeString(directory, 400) || id,
+          path: safeString(directory, 1000),
+        };
       } catch {
         return null;
       }

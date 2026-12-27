@@ -56,8 +56,8 @@
 
 ### 目录（`catalog.ts`）
 
-- 模型：`modelController.catalog()`（DSH 0.3 起，对应 `models` Remote 命名空间）；旧版组合改从 `sessionController.modelCatalog()` 读同一份记录；两者都缺失时回退 `llm` + `agentDefaultModel`。
-- 工作区：`workspaceRegistry`；模式 / 权限：`agentPresets.list()`、`permissionPresets.catalog()`。
+- 模型：`modelController.catalog()`（对应 `models` Remote 命名空间）；DSH 0.4 的返回新增 `auxiliarySlots` / `auxiliaryAutomatic`，本插件只消费原有的 `default` / `groups` / `failures`。旧版组合改从 `sessionController.modelCatalog()` 读同一份记录；两者都缺失时回退 `llm` + `agentDefaultModel`。
+- 工作区：`workspaceRegistry`；DSH 0.4 的 `Workspace` 不再带 `path`，起始目录（也是设置页展示的路径）由 `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 读取；多目录工作区只把默认环境的主目录作为新会话起点与展示路径。模式 / 权限：`agentPresets.list()`、`permissionPresets.catalog()`。
 - 目录缓存 15 s；语音就绪状态每次实时读取，不缓存。
 - `imageInput` 是**三态**语义：模型显式声明 `inputModalities` 且不含 `image` 才是纯文本；未声明、缺字段或 `resolveModelInfo()` 抛错都按“未知 / 可接受图片”处理。不要在 UI 里把“未知”显示成“纯文本”。
 

@@ -9,7 +9,7 @@
   <p><em>A touch-first LAN console for DeepSeek Harness</em></p>
 
   <p>
-    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/DSH_Plugin_for-_0.3.0--rc.5-4D6BFE?style=flat&logo=deepseek&logoColor=white" alt="DeepSeek Harness Plugin for 0.3.0-rc.5"></a>
+    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/DSH_Plugin_for-_0.4.0--rc.1-4D6BFE?style=flat&logo=deepseek&logoColor=white" alt="DeepSeek Harness Plugin for 0.4.0-rc.1"></a>
     <a href="https://github.com/ohmykreee/dsh-remote-control/actions/workflows/checks.yml"><img src="https://github.com/ohmykreee/dsh-remote-control/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
     <a href="https://www.npmjs.com/package/@ohmykreee/dsh-remote-control"><img src="https://img.shields.io/npm/v/@ohmykreee/dsh-remote-control?style=flat&color=4D6BFE" alt="npm"></a>
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-4D6BFE?style=flat" alt="Windows / Linux / macOS">
@@ -62,7 +62,7 @@ DSH 在后台运行，放在电脑旁边的手机或平板负责显示状态和�
 
 也可以自己安装，完整步骤见 **[安装指南](INSTALLATION.md)**。装好后：
 
-1. 重启 DSH，在侧边栏打开 **远程控制台 → 连接**。
+1. 重启 DSH，在侧边栏打开 **远程控制台 → 连接**；同一设置页也可以在 **插件 → 远程控制台 → 设置** 打开。
 2. 让手机与电脑接入同一局域网，扫描页面上的二维码。
 3. 手机浏览器打开控制台即可使用；建议添加到主屏幕，横屏体验更好。
 

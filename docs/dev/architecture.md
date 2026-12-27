@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
 - `require('react')` 由 DSH 模块加载器提供；裸模块名交给外层 `require`，相对路径由内部模块表解析。
 - 客户端源码只产出一个 `client.js`。不要改成 ESM `import`，也不要手改生成物。
 
-侧边栏入口 `src/dsh/client/index.ts` 向 DSH 注册：`sidebar.panellist` 的图标入口与 `main` 面板，并注入 `slots` / `locale` / `theme` 三个服务。详细结构见 [`sidebar.md`](sidebar.md)。
+侧边栏入口 `src/dsh/client/index.ts` 向 DSH 注册：`sidebar.panellist` 的图标入口、`main` 面板，以及 `plugins.bundle.settings` 的组合包设置区（仅对本包的 bundle subject 返回同一个 `RemotePanel`），并注入 `slots` / `locale` / `theme` 三个服务。详细结构见 [`sidebar.md`](sidebar.md)。
 
 ## 本地化数据流
 
