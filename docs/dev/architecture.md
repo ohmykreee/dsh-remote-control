@@ -18,6 +18,7 @@
 - 版本三处必须一致：`package.json`、`src/dsh/lib/shared/util.ts` 的 `VERSION`、`src/rust/Cargo.toml`。发布校验会比对 tag 与版本。
 - 清单不写 `"private": true`，不声明任何安装脚本。原因见 [`build-test.md`](build-test.md#构建入口)。
 - `publishConfig` 的 `access` / `provenance` / `registry` 是 npm 发布策略，不要改成别的 registry。
+- `engines.dsh` 声明本插件支持的 DSH 版本范围，和五个 DSH 公开类型依赖一起升级。
 
 `cordis.patch.yml` 只把 `remote-control` 插入 profile 的插件树：
 

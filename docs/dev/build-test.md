@@ -25,7 +25,7 @@ pnpm build:rust  # 可选：原生探针
 - 它们只用于类型检查；编译后不会出现在 `index.js` / `lib/` 里，运行时也不安装。
 - `tsc` 不下载任何包；`pnpm install` 会从 npm 安装这些 devDependencies。CI 不需要安装 DSH Desktop，但需要能访问 registry（或命中 pnpm store）；跳过 devDependencies 安装时，类型检查会因为找不到模块而失败。
 - pnpm 的隔离布局只暴露直接依赖；不要依赖 `@deepseek-ai/dsh` 的传递依赖来提供类型，也不要把 `@deepseek-ai/dsh`（CLI，不导出这些服务契约）加进来。
-- 升级 DSH 时五个包一起改到同一版本，并同步 README 徽章上的版本。
+- 升级 DSH 时五个包一起改到同一版本，并同步 `package.json` 的 `engines.dsh` 与 README 徽章上的版本。
 - DSH `0.4.0-rc.1` 使用 Cordis 4.3：关联服务键以 `:` 连接（当前插件只注入普通服务键）；`ctx.on()` / `ctx.once()` 的选项只接受 `EventOptions` 对象，前置监听写 `{ prepend: true }`，不能传布尔值。
 
 ## build-dsh
