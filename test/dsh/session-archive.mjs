@@ -159,19 +159,14 @@ try {
   const visible = await collectSessions(ctx, null, () => 'zh', archives);
   assert.deepEqual(
     visible.map((session) => session.id).sort(),
-    ['cold', 'fork', 'orphan', 'visible'],
-    'persisted Sessions are listed; archived rows, archived subagent descendants, and blank rows stay out',
+    ['fork', 'orphan', 'visible'],
+    'active Sessions are listed; cold persisted rows, archived rows, archived subagent descendants, and blank rows stay out',
   );
   assert.ok(
     !visible.some((session) => session.id === 'blank' || session.id === 'blank-projected'),
     'blank rows from the session list are excluded',
   );
-  const cold = visible.find((session) => session.id === 'cold');
-  assert.equal(cold.title, 'Cold history', 'cold cached title comes from the list projection');
-  assert.equal(cold.preview, '', 'cold rows are not resumed for log previews');
-  assert.equal(cold.agentStatus, 'inactive', 'cold rows report no live Agent');
-  assert.equal(cold.lastActiveAt, now - 1000, 'cold recency comes from the list summary');
-  assert.equal(cold.createdAt, now - 1000, 'cold rows fall back to summary recency for creation time');
+  assert.ok(!visible.some((session) => session.id === 'cold'), 'cold persisted rows are excluded');
   assert.equal(listCalls, 1);
 
   await receive(
@@ -181,7 +176,7 @@ try {
   const afterArchive = await collectSessions(ctx, null, () => 'zh', archives);
   assert.deepEqual(
     afterArchive.map((session) => session.id).sort(),
-    ['cold', 'fork', 'orphan'],
+    ['fork', 'orphan'],
     'a later archive frame removes the newly archived row',
   );
 

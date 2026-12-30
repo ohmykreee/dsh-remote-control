@@ -808,6 +808,7 @@ export async function collectSessions(
   }
   const candidates = listed.filter((entry) => {
     if (entry.blank === true) return false;
+    if (entry.agentAvailable !== true && entry.running !== true) return false;
     const lineage = lineageById.get(String(entry.sessionId));
     return !lineage || !hiddenByArchive(lineage, lineageById, archived);
   });
